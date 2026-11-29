@@ -69,6 +69,11 @@ p { font-size: 17px; line-height: 1.6; }
 .phone { width: 300px; padding: 10px; border: 1px solid var(--border); border-radius: 28px; background: var(--surface); }
 .phone img { display: block; width: 100%; border-radius: 20px; }
 
+.clip-wrap { padding-bottom: 96px; }
+.clip { margin: 0; }
+.clip video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.clip video:focus-visible { outline: 2px solid var(--active); outline-offset: 3px; }
+
 section { padding-top: 96px; padding-bottom: 96px; border-top: 1px solid var(--border); }
 
 /* The cord, drawn like the phone's Home screen */
@@ -147,6 +152,7 @@ footer { padding-top: 48px; padding-bottom: 56px; border-top: 1px solid var(--bo
   .remap { gap: 24px; }
   .two { gap: 40px; }
   section { padding-top: 64px; padding-bottom: 64px; }
+  .clip-wrap { padding-bottom: 64px; }
 }
 
 @media (max-width: 640px) {
