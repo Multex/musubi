@@ -170,3 +170,4 @@ footer { padding-top: 48px; padding-bottom: 56px; border-top: 1px solid var(--bo
   .btn { width: 100%; }
   p { font-size: 16px; }
 }
+.counter { height: 96px; width: auto; align-self: flex-start; }
