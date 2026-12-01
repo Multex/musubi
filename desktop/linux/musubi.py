@@ -195,16 +195,6 @@ def run_console(phone_ip):
         bridge.close()
 
 
-def local_ip():
-    """This PC's address on the network, or None. Connecting a UDP socket sends nothing."""
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
-            probe.connect(('192.0.2.1', 9))
-            return probe.getsockname()[0]
-    except OSError:
-        return None
-
-
 def status_key(payload):
     """The status without the numbers that keep moving, so only real changes get logged."""
     phone = payload['phone']

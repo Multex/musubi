@@ -29,18 +29,6 @@ MEMORY_LOG_AFTER = 300
 log = logging.getLogger('musubi')
 
 
-def local_ip():
-    """This PC's address on the network it reaches the internet through. Sends nothing."""
-    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        probe.connect(('192.0.2.1', 9))
-        return probe.getsockname()[0]
-    except OSError:
-        return None
-    finally:
-        probe.close()
-
-
 class MemoryCounters(ctypes.Structure):
     _fields_ = [('cb', ctypes.c_ulong), ('page_faults', ctypes.c_ulong)] + [
         (name, ctypes.c_size_t) for name in ('peak_working_set', 'working_set', 'peak_paged', 'paged',
@@ -204,7 +192,7 @@ def run():
         print(f'Another program is using UDP port {core.PORT}. Is Musubi already running?')
         return
 
-    address = local_ip()
+    address = core.local_ip()
     log.info('listening, local address %s', address)
     print(f"This PC's address: {address or 'unknown, check your network settings'}")
     print('Enter that address in the Musubi app on your phone. Press Ctrl+C here to quit.')

@@ -446,6 +446,16 @@ class Bridge:
                 self._close_pad(slot)
 
 
+def local_ip():
+    """This PC's address on the network it reaches the internet through, or None. Connecting a UDP socket sends nothing."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.connect(('192.0.2.1', 9))
+            return probe.getsockname()[0]
+    except OSError:
+        return None
+
+
 def write_event(fd, event):
     """A slow window must never delay the pad, so a full pipe drops this event instead of blocking."""
     try:
