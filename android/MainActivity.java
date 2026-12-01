@@ -171,6 +171,8 @@ public class MainActivity extends Activity {
     private static final byte[] MIC_CMD_MAGIC = {'P', 'B', 'M', 'S'};
     private static final byte[] NAME_MAGIC = {'P', 'B', 'N', 'M'};
     private static final String USB_PC_NAME = "PC on USB";
+    // UsbManager.ACTION_USB_STATE, hidden from the SDK.
+    private static final String USB_STATE = "android.hardware.usb.action.USB_STATE";
     // The PC repeats an endless rumble every second, so a lost stop can't leave the pad buzzing past this.
     private static final int RUMBLE_CAP_MS = 2000;
     // 5 ms of 48 kHz stereo PCM is under 1 KB.
@@ -395,6 +397,16 @@ public class MainActivity extends Activity {
             refreshOutput();
         }
     };
+    // Some phones (seen on a Moto Edge 60) keep listing the accessory after the cable is pulled,
+    // and a read on it then blocks forever, so the cable's own state decides.
+    private boolean cableIn;
+    private final BroadcastReceiver usbStateReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            cableIn = intent.getBooleanExtra("connected", false);
+            if (!cableIn) closeAccessory();
+        }
+    };
     private final Runnable finishCapture = this::finishCapture;
     private final Runnable tick = new Runnable() {
         @Override
@@ -432,6 +444,9 @@ public class MainActivity extends Activity {
         }
         // Registered for the app's whole life, since the sound also plays in the background.
         registerReceiver(noisyReceiver, new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY));
+        // USB_STATE is sticky, so this also returns the state right now.
+        Intent usbState = registerReceiver(usbStateReceiver, new IntentFilter(USB_STATE));
+        cableIn = usbState != null && usbState.getBooleanExtra("connected", false);
         refreshOutput();
         loadPcs();
         applySelectedPc();
@@ -493,6 +508,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         super.onDestroy();
         unregisterReceiver(noisyReceiver);
+        unregisterReceiver(usbStateReceiver);
         stopAll();
         closeAccessory();
     }
@@ -551,7 +567,7 @@ public class MainActivity extends Activity {
     /** Android only lists the accessory once Musubi on the PC has switched the phone over. */
     private void openAccessory() {
         UsbAccessory[] accessories = usbManager.getAccessoryList();
-        if (usbFile != null || accessories == null) return;
+        if (usbFile != null || accessories == null || !cableIn) return;
         UsbAccessory accessory = accessories[0];
         if (!"Musubi".equals(accessory.getManufacturer()) || !usbManager.hasPermission(accessory)) return;
         ParcelFileDescriptor file = usbManager.openAccessory(accessory);
