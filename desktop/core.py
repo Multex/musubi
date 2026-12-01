@@ -494,6 +494,7 @@ def load_config(path=CONFIG_FILE):
 
 def save_config(config, path=CONFIG_FILE):
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix('.tmp')
+    # Per process: the hub and the window both save, and a shared name could rename a half-written file.
+    temporary = path.with_suffix(f'.{os.getpid()}.tmp')
     temporary.write_text(json.dumps(config, indent=2))
     temporary.replace(path)
