@@ -92,7 +92,7 @@ final class Updater {
         }
         return Collections.unmodifiableList(Arrays.asList(
             "Check for updates anytime in Settings.",
-            "Get a one-time popup when a new version is out.",
+            "Get a one-time popup when a new version is out, or turn off automatic checks in Settings.",
             "See a summary of what changed after updating."));
     }
 

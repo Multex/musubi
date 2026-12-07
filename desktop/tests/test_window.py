@@ -264,8 +264,8 @@ class AboutBoxTest(unittest.TestCase):
         set_auto.assert_called_once_with(app.update_state, True)
 
 
-def release_stub(version='0.11.0', notes=()):
-    return window.update.Release(version, 'https://github.com/Multex/musubi/releases/tag/v0.11.0', notes)
+def release_stub(version='99.0.0', notes=()):
+    return window.update.Release(version, f'https://github.com/Multex/musubi/releases/tag/v{version}', notes)
 
 
 def state_stub(last_check=0.0, dismissed=None, seen=None, auto_check=True):
@@ -304,17 +304,17 @@ class UpdateResultTest(unittest.TestCase):
         checked.assert_not_called()
 
     def test_a_manual_check_up_to_date(self):
-        app, _, _ = self.result(release_stub('0.10.2'), None, manual=True)
+        app, _, _ = self.result(release_stub(window.VERSION), None, manual=True)
         self.assertEqual(app.update_status, 'You are on the latest version.')
         self.assertFalse(app.update_status_is_error)
         app.show_update_modal.assert_not_called()
 
     def test_a_manual_newer_release_tells_and_asks(self):
-        app, checked, _ = self.result(release_stub('0.11.0', ('New pads',)), None, manual=True)
-        self.assertEqual(app.update_status, 'Musubi 0.11.0 is available.')
+        app, checked, _ = self.result(release_stub('99.0.0', ('New pads',)), None, manual=True)
+        self.assertEqual(app.update_status, 'Musubi 99.0.0 is available.')
         self.assertFalse(app.update_status_is_error)
         app.show_update_modal.assert_called_once()
-        self.assertEqual(app.show_update_modal.call_args.args, (release_stub('0.11.0', ('New pads',)),))
+        self.assertEqual(app.show_update_modal.call_args.args, (release_stub('99.0.0', ('New pads',)),))
         self.assertFalse(app.show_update_modal.call_args.kwargs['remember_dismiss'])
         checked.assert_called_once_with(app.update_state)
 
@@ -326,7 +326,7 @@ class UpdateResultTest(unittest.TestCase):
 
     def test_an_automatic_release_just_dismissed_stays_quiet(self):
         app, _, _ = self.result(release_stub(), None, manual=False,
-                                update_state=state_stub(dismissed='0.11.0'))
+                                update_state=state_stub(dismissed='99.0.0'))
         app.show_update_modal.assert_not_called()
 
     def test_turning_off_auto_updates_suppresses_inflight_automatic_popup_but_not_manual(self):
@@ -465,12 +465,12 @@ class ModalTest(unittest.TestCase):
             self.app.start_update_checks()
             self.assertIn("What's new in Musubi", next(iter(self.labels(self.app.modal_scrim))))
             self.app._on_update_result(release_stub(), None, False)
-            self.assertEqual(self.app.pending_modal[0], 'Musubi 0.11.0 is available')
+            self.assertEqual(self.app.pending_modal[0], 'Musubi 99.0.0 is available')
             self.app.close_modal()
-            self.assertIn('0.11.0', next(iter(self.labels(self.app.modal_scrim))))
+            self.assertIn('99.0.0', next(iter(self.labels(self.app.modal_scrim))))
             self.app.close_modal()
         self.assertIsNone(self.app.modal_scrim)
-        self.assertEqual(self.app.update_state['dismissed_version'], '0.11.0')
+        self.assertEqual(self.app.update_state['dismissed_version'], '99.0.0')
 
 
 if __name__ == '__main__':

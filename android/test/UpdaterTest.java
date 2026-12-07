@@ -384,7 +384,7 @@ public class UpdaterTest {
         List<String> playNotes = Updater.whatsNewNotes(true);
         check(notes.size() == 3 && playNotes.size() == 2, "note counts");
         check(notes.get(0).equals("Check for updates anytime in Settings.")
-            && notes.get(1).equals("Get a one-time popup when a new version is out.")
+            && notes.get(1).equals("Get a one-time popup when a new version is out, or turn off automatic checks in Settings.")
             && notes.get(2).equals("See a summary of what changed after updating."), "github notes");
         check(playNotes.equals(Arrays.asList("Check for updates anytime in Settings.", "See a summary of what changed after updating.")),
             "play notes have no popup line");
