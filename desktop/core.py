@@ -8,7 +8,7 @@ import time
 from array import array
 from pathlib import Path
 
-VERSION = '0.11.0'
+VERSION = '0.11.0-win-beta.1' if sys.platform == 'win32' else '0.11.0'
 PORT = 9999
 # The app resends the state 20 times per second, so this means the link is gone.
 TIMEOUT = 0.5
