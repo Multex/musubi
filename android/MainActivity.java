@@ -306,6 +306,13 @@ public class MainActivity extends Activity {
     static volatile boolean onScreen;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
+    // Update checks: only touched on the main thread.
+    private boolean updateChecking, updateStatusError;
+    private String updateStatus;
+    private AlertDialog activeUpdateDialog;
+    // Only one update dialog shows at a time; a second one waits here for the first to close.
+    private Runnable pendingUpdateModal;
+
     private final List<Pc> pcs = new ArrayList<>();
     private int selectedPc;
     private boolean autoGameMode;
@@ -452,6 +459,7 @@ public class MainActivity extends Activity {
         applySelectedPc();
         findControllers();
         render();
+        startUpdateChecks();
     }
 
     @Override
@@ -507,6 +515,13 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        // A dialog still on screen would leak its window.
+        pendingUpdateModal = null;
+        if (activeUpdateDialog != null) {
+            activeUpdateDialog.setOnDismissListener(null);
+            activeUpdateDialog.dismiss();
+            activeUpdateDialog = null;
+        }
         unregisterReceiver(noisyReceiver);
         unregisterReceiver(usbStateReceiver);
         stopAll();
@@ -3155,6 +3170,14 @@ public class MainActivity extends Activity {
         aboutSection.addView(sectionHeading("About", false, ICON_INFO, null));
         aboutSection.addView(link("PC setup guide", REPO + "#setup"));
         aboutSection.addView(link("Source code", REPO));
+        aboutSection.addView(updateRow());
+        if (updateStatus != null) {
+            TextView status = settingsNote(updateStatus);
+            status.setTextColor(updateStatusError ? ALERT : MUTED);
+            // Read out when it changes, since the check finishes after the tap.
+            status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            aboutSection.addView(status);
+        }
         TextView version = mono("Musubi " + versionName() + " · MIT license");
         version.setPadding(0, dp(8), 0, 0);
         aboutSection.addView(version);
@@ -3447,6 +3470,179 @@ public class MainActivity extends Activity {
             .show();
     }
 
+    private Updater.State updateState() {
+        return new Updater.State(prefs.getLong("update_last_check", 0),
+            prefs.getString("update_dismissed", null), prefs.getString("update_seen_version", null));
+    }
+
+    /** Shows What's new after an update, then checks for a newer release at most once a day. */
+    private void startUpdateChecks() {
+        String current = versionName();
+        Updater.State state = updateState();
+        List<String> notes = Updater.whatsNewNotes(BuildConfig.PLAY_STORE);
+        // Nothing saved yet but settings exist: this is an update from a version before the card existed.
+        boolean existingInstall = !pcs.isEmpty() || prefs.contains("pcs") || prefs.contains("host")
+            || prefs.contains("sound") || prefs.contains("mic");
+        if (Updater.pendingWhatsNew(current, state, existingInstall, notes)) {
+            prefs.edit().putString("update_seen_version", current).apply();
+            handler.post(() -> queueUpdateModal(() -> showWhatsNew(current, notes)));
+        } else if (!current.equals(state.lastSeenVersion) && Updater.parseVersion(current) != null) {
+            prefs.edit().putString("update_seen_version", current).apply();
+        }
+        if (Updater.shouldAutoCheck(BuildConfig.PLAY_STORE, state, System.currentTimeMillis())) checkForUpdates(false);
+    }
+
+    private void checkForUpdates(boolean manual) {
+        if (updateChecking) return;
+        updateChecking = true;
+        if (manual) {
+            updateStatus = "Checking for updates...";
+            updateStatusError = false;
+        }
+        if (screen == SETTINGS) render();
+        String current = versionName();
+        Thread worker = new Thread(() -> {
+            try {
+                Updater.Release release = Updater.fetchLatest(Updater.channel(BuildConfig.PLAY_STORE),
+                    Updater.UPDATES_URL, current, BuildConfig.RELEASES_URL);
+                handler.post(() -> onUpdateResult(manual, release, null));
+            } catch (Exception failed) {
+                handler.post(() -> onUpdateResult(manual, null, failed));
+            }
+        }, "musubi-update");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    private void onUpdateResult(boolean manual, Updater.Release release, Exception error) {
+        updateChecking = false;
+        if (isFinishing() || isDestroyed()) return;
+        String current = versionName();
+        if (error != null) {
+            Log.i("musubi", "update check failed", error);
+            if (manual) {
+                updateStatus = "Couldn't check for updates. Check your connection and try again.";
+                updateStatusError = true;
+            }
+        } else {
+            Updater.State state = updateState();
+            prefs.edit().putLong("update_last_check", System.currentTimeMillis()).apply();
+            if (Updater.isNewer(release.version, current)) {
+                if (manual) {
+                    updateStatus = "Musubi " + release.version + " is available.";
+                    updateStatusError = false;
+                    queueUpdateModal(() -> showUpdateAvailable(release, false));
+                } else if (Updater.shouldNotify(BuildConfig.PLAY_STORE, release, current, state) && screen != GAME) {
+                    queueUpdateModal(() -> {
+                        if (screen != GAME) showUpdateAvailable(release, true);
+                    });
+                }
+            } else if (manual) {
+                updateStatus = "You are on the latest version.";
+                updateStatusError = false;
+            }
+        }
+        if (screen == SETTINGS) render();
+    }
+
+    private void queueUpdateModal(Runnable show) {
+        if (isFinishing() || isDestroyed()) return;
+        if (activeUpdateDialog != null && activeUpdateDialog.isShowing()) {
+            pendingUpdateModal = show;
+            return;
+        }
+        show.run();
+    }
+
+    private void showUpdateDialog(AlertDialog dialog, LinearLayout panel) {
+        activeUpdateDialog = dialog;
+        dialog.setOnDismissListener(closed -> {
+            if (activeUpdateDialog == dialog) activeUpdateDialog = null;
+            Runnable next = pendingUpdateModal;
+            pendingUpdateModal = null;
+            if (next != null) handler.post(() -> queueUpdateModal(next));
+        });
+        // Up to 8 notes can be taller than a small screen.
+        ScrollView scroll = new ScrollView(this);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.addView(panel);
+        showPanel(dialog, scroll);
+    }
+
+    private void addUpdateNotes(LinearLayout panel, List<String> notes) {
+        for (String note : notes) {
+            TextView line = text("• " + note, 14, TEXT);
+            line.setLineSpacing(0, 1.35f);
+            line.setPadding(0, dp(6), 0, 0);
+            panel.addView(line);
+        }
+    }
+
+    private void showWhatsNew(String current, List<String> notes) {
+        AlertDialog dialog = new AlertDialog.Builder(this).create();
+        LinearLayout panel = dialogPanel("What's new in Musubi " + current);
+        addUpdateNotes(panel, notes);
+        LinearLayout.LayoutParams gotItParams = buttonParams(48);
+        gotItParams.topMargin = dp(20);
+        panel.addView(button("Got it", PRIMARY, dialog::dismiss), gotItParams);
+        showUpdateDialog(dialog, panel);
+    }
+
+    /** rememberDismiss is true for the automatic popup, so Later keeps that version quiet. */
+    private void showUpdateAvailable(Updater.Release release, boolean rememberDismiss) {
+        AlertDialog dialog = new AlertDialog.Builder(this).create();
+        LinearLayout panel = dialogPanel("Musubi " + release.version + " is available");
+        String running = "You are running " + versionName() + ". ";
+        TextView detail = detail(running + (BuildConfig.PLAY_STORE
+            ? "Update Musubi from Google Play." : "Download the new release from GitHub."));
+        panel.addView(detail);
+        addUpdateNotes(panel, release.notes);
+        Runnable rememberVersion = () -> {
+            if (rememberDismiss) prefs.edit().putString("update_dismissed", release.version).apply();
+        };
+        LinearLayout.LayoutParams updateParams = buttonParams(48);
+        updateParams.topMargin = dp(20);
+        if (BuildConfig.PLAY_STORE) {
+            panel.addView(button("Open Play Store", PRIMARY, () -> {
+                dialog.dismiss();
+                openPlayStore();
+            }), updateParams);
+        } else {
+            panel.addView(button("Download update", PRIMARY, () -> {
+                rememberVersion.run();
+                dialog.dismiss();
+                openUrl(release.url);
+            }), updateParams);
+        }
+        panel.addView(spaced(button("Later", SECONDARY, () -> {
+            rememberVersion.run();
+            dialog.dismiss();
+        }), 44));
+        // Back and a tap outside count as Later.
+        dialog.setOnCancelListener(cancelled -> rememberVersion.run());
+        showUpdateDialog(dialog, panel);
+    }
+
+    private void openPlayStore() {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Updater.PLAY_MARKET_URI)));
+        } catch (ActivityNotFoundException noStoreApp) {
+            openUrl(Updater.PLAY_WEB_URL);
+        }
+    }
+
+    /** A Settings row that looks like the links around it and is dimmed while a check runs. */
+    private View updateRow() {
+        LinearLayout row = clickableRow(() -> checkForUpdates(true), "Check for updates");
+        row.setMinimumHeight(dp(44));
+        row.setEnabled(!updateChecking);
+        row.setAlpha(updateChecking ? 0.5f : 1);
+        TextView label = text("Check for updates", 15, TEXT);
+        label.setPaintFlags(label.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
+        row.addView(label);
+        return row;
+    }
+
     private String versionName() {
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
@@ -3606,14 +3802,16 @@ public class MainActivity extends Activity {
         return row;
     }
 
+    private void openUrl(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (ActivityNotFoundException noBrowser) {
+            Toast.makeText(this, "No browser found to open this link", Toast.LENGTH_SHORT).show();
+        }
+    }
+
     private View link(String label, String url) {
-        LinearLayout row = clickableRow(() -> {
-            try {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-            } catch (ActivityNotFoundException noBrowser) {
-                Toast.makeText(this, "No browser found to open this link", Toast.LENGTH_SHORT).show();
-            }
-        }, label);
+        LinearLayout row = clickableRow(() -> openUrl(url), label);
         row.setMinimumHeight(dp(44));
         TextView view = text(label, 15, TEXT);
         view.setPaintFlags(view.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
