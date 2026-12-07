@@ -58,11 +58,17 @@ final class Updater {
         final long lastCheckMs;
         final String dismissedVersion;
         final String lastSeenVersion;
+        final boolean autoCheck;
 
         State(long lastCheckMs, String dismissedVersion, String lastSeenVersion) {
+            this(lastCheckMs, dismissedVersion, lastSeenVersion, true);
+        }
+
+        State(long lastCheckMs, String dismissedVersion, String lastSeenVersion, boolean autoCheck) {
             this.lastCheckMs = lastCheckMs;
             this.dismissedVersion = dismissedVersion;
             this.lastSeenVersion = lastSeenVersion;
+            this.autoCheck = autoCheck;
         }
     }
 
@@ -338,14 +344,14 @@ final class Updater {
 
     /** One automatic check a day, so launching often doesn't hammer the feed. Google Play does its own. */
     static boolean shouldAutoCheck(boolean playStore, State state, long nowMs) {
-        if (playStore) return false;
+        if (playStore || !state.autoCheck) return false;
         // A time in the future means the clock was wrong when it was saved, so check again.
         return state.lastCheckMs <= 0 || nowMs < state.lastCheckMs || nowMs - state.lastCheckMs >= CHECK_INTERVAL_MS;
     }
 
     /** A new release pops up once; Later keeps that version quiet until the next one. */
     static boolean shouldNotify(boolean playStore, Release release, String currentVersion, State state) {
-        if (playStore) return false;
+        if (playStore || !state.autoCheck) return false;
         return isNewer(release.version, currentVersion) && !release.version.equals(state.dismissedVersion);
     }
 

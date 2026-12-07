@@ -194,7 +194,7 @@ def fetch_latest(channel=None, url=None, timeout=FETCH_TIMEOUT, opener=urllib.re
 
 def load_state(path=STATE_FILE):
     """The saved check time and popups, with defaults for anything missing or broken."""
-    state = {'last_check': 0.0, 'dismissed_version': None, 'last_seen_version': None}
+    state = {'last_check': 0.0, 'dismissed_version': None, 'last_seen_version': None, 'auto_check': True}
     try:
         stored = json.loads(path.read_text())
     except (OSError, ValueError):
@@ -207,6 +207,8 @@ def load_state(path=STATE_FILE):
         for key in ('dismissed_version', 'last_seen_version'):
             if isinstance(stored.get(key), str):
                 state[key] = stored[key]
+        if isinstance(stored.get('auto_check'), bool):
+            state['auto_check'] = stored['auto_check']
     return state
 
 
@@ -220,6 +222,8 @@ def save_state(state, path=STATE_FILE):
 
 def should_auto_check(state, now=None):
     """One automatic check a day, so launching often doesn't hammer the feed."""
+    if not state.get('auto_check', True):
+        return False
     now = time.time() if now is None else now
     # A time in the future means the clock was wrong when it was saved, so check again.
     return not 0 <= now - state['last_check'] < CHECK_INTERVAL
@@ -227,6 +231,8 @@ def should_auto_check(state, now=None):
 
 def should_notify(release, current_version, state):
     """A new release pops up once; Later keeps that version quiet until the next one."""
+    if not state.get('auto_check', True):
+        return False
     return is_newer(release.version, current_version) and state['dismissed_version'] != release.version
 
 
@@ -262,4 +268,9 @@ def dismiss_update(state, version, path=STATE_FILE):
 
 def record_seen_version(state, version, path=STATE_FILE):
     state['last_seen_version'] = version
+    return _save(state, path)
+
+
+def set_auto_check(state, enabled, path=STATE_FILE):
+    state['auto_check'] = bool(enabled)
     return _save(state, path)

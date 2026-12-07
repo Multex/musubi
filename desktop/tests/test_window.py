@@ -239,13 +239,38 @@ class AboutBoxTest(unittest.TestCase):
         self.assertEqual(len(labels), 1)
         self.assertIn('alert', list(labels[0].get_css_classes()))
 
+    def auto_update_switches(self, app):
+        return [widget for widget in self.widgets(app.settings_panel)
+                if isinstance(widget, window.Gtk.Switch)
+                and widget.get_parent().get_first_child().get_first_child().get_label()
+                == 'Check for updates automatically']
+
+    def test_auto_update_switch_renders_and_updates_state(self):
+        app = self.settings_app()
+        self.refresh(app)
+        switches = self.auto_update_switches(app)
+        self.assertEqual(len(switches), 1)
+        self.assertTrue(switches[0].get_active())
+        self.assertIn('Updates', [widget.get_label() for widget in self.widgets(app.settings_panel)
+                                   if isinstance(widget, window.Gtk.Label)])
+
+        app.update_state = state_stub(auto_check=False)
+        self.refresh(app)
+        switches = self.auto_update_switches(app)
+        self.assertFalse(switches[0].get_active())
+
+        with mock.patch.object(window.update, 'set_auto_check') as set_auto:
+            switches[0].set_active(True)
+        set_auto.assert_called_once_with(app.update_state, True)
+
 
 def release_stub(version='0.11.0', notes=()):
     return window.update.Release(version, 'https://github.com/Multex/musubi/releases/tag/v0.11.0', notes)
 
 
-def state_stub(last_check=0.0, dismissed=None, seen=None):
-    return {'last_check': last_check, 'dismissed_version': dismissed, 'last_seen_version': seen}
+def state_stub(last_check=0.0, dismissed=None, seen=None, auto_check=True):
+    return {'last_check': last_check, 'dismissed_version': dismissed, 'last_seen_version': seen,
+            'auto_check': auto_check}
 
 
 def update_app(**fields):
@@ -304,6 +329,30 @@ class UpdateResultTest(unittest.TestCase):
                                 update_state=state_stub(dismissed='0.11.0'))
         app.show_update_modal.assert_not_called()
 
+    def test_turning_off_auto_updates_suppresses_inflight_automatic_popup_but_not_manual(self):
+        app = update_app(update_state=state_stub(), check_for_updates=mock.Mock())
+        with mock.patch.object(window.update, 'save_state'):
+            window.App.on_auto_update_setting(app, False)
+        self.assertFalse(app.update_state['auto_check'])
+        with mock.patch.object(window.update, 'record_checked'):
+            window.App._on_update_result(app, release_stub(), None, False)
+        app.show_update_modal.assert_not_called()
+        with mock.patch.object(window.update, 'record_checked'):
+            window.App._on_update_result(app, release_stub(), None, True)
+        app.show_update_modal.assert_called_once_with(release_stub(), remember_dismiss=False)
+
+    def test_toggling_auto_updates_on_initializes_missing_state_without_checking(self):
+        app = update_app(update_state=None, check_for_updates=mock.Mock())
+        loaded = state_stub(auto_check=False)
+        with mock.patch.object(window.update, 'load_state', return_value=loaded) as load_mock, \
+                mock.patch.object(window.update, 'save_state') as save_mock:
+            window.App.on_auto_update_setting(app, True)
+        load_mock.assert_called_once_with()
+        save_mock.assert_called_once()
+        self.assertTrue(app.update_state['auto_check'])
+        app.check_for_updates.assert_not_called()
+        app.show_update_modal.assert_not_called()
+
     def test_a_result_without_a_window_is_dropped(self):
         app, checked, handled = self.result(release_stub(), None, manual=False, window=None)
         self.assertFalse(handled)
@@ -345,6 +394,17 @@ class StartUpdateChecksTest(unittest.TestCase):
         app, seen = self.start(state_stub(seen=window.VERSION), exists=True)
         app.show_whats_new_modal.assert_not_called()
         seen.assert_not_called()
+
+    def test_auto_check_disabled_skips_startup_automatic_check(self):
+        app = types.SimpleNamespace(show_whats_new_modal=mock.Mock(), check_for_updates=mock.Mock())
+        state = state_stub(seen=window.VERSION, auto_check=False)
+        fake_core = types.SimpleNamespace(VERSION=window.VERSION,
+                                          CONFIG_FILE=types.SimpleNamespace(exists=lambda: True))
+        with mock.patch.object(window.update, 'core', fake_core), \
+                mock.patch.object(window.update, 'load_state', return_value=state), \
+                mock.patch.object(window.update, 'save_state'):
+            window.App.start_update_checks(app)
+        app.check_for_updates.assert_not_called()
 
 
 @unittest.skipUnless(window is not None and window.Gtk.init_check(), 'needs GTK 4 display')

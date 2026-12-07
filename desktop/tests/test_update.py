@@ -11,8 +11,8 @@ import paths  # noqa: F401
 import update
 from update import (RELEASES_URL, UPDATES_URL, Release, current_channel, dismiss_update, fetch_latest,
                     is_newer, load_state, parse_feed, parse_version, pending_whats_new, record_checked,
-                    record_seen_version, resolve_feed_url, safe_download_url, save_state, should_auto_check,
-                    should_notify)
+                    record_seen_version, resolve_feed_url, safe_download_url, save_state, set_auto_check,
+                    should_auto_check, should_notify)
 
 RELEASES = RELEASES_URL
 
@@ -215,7 +215,7 @@ class StateTest(unittest.TestCase):
         self.path = Path(self.folder.name) / 'musubi' / 'update.json'
 
     def defaults(self):
-        return {'last_check': 0.0, 'dismissed_version': None, 'last_seen_version': None}
+        return {'last_check': 0.0, 'dismissed_version': None, 'last_seen_version': None, 'auto_check': True}
 
     def test_missing_or_broken_files_give_defaults(self):
         self.assertEqual(load_state(self.path), self.defaults())
@@ -229,9 +229,14 @@ class StateTest(unittest.TestCase):
     def test_invalid_field_types_fall_back_per_field(self):
         self.path.parent.mkdir(parents=True)
         self.path.write_text(json.dumps({'last_check': 'soon', 'dismissed_version': 9,
-                                         'last_seen_version': '0.10.1'}))
+                                         'last_seen_version': '0.10.1', 'auto_check': 'false'}))
         state = load_state(self.path)
-        self.assertEqual(state, {'last_check': 0.0, 'dismissed_version': None, 'last_seen_version': '0.10.1'})
+        self.assertEqual(state, {'last_check': 0.0, 'dismissed_version': None, 'last_seen_version': '0.10.1',
+                                 'auto_check': True})
+        for bad in (0, 1, None, 'false', []):
+            with self.subTest(auto_check=bad):
+                self.path.write_text(json.dumps({'auto_check': bad}))
+                self.assertTrue(load_state(self.path)['auto_check'])
 
     def test_an_impossible_check_time_never_stops_checks(self):
         self.path.parent.mkdir(parents=True)
@@ -242,11 +247,24 @@ class StateTest(unittest.TestCase):
         self.assertTrue(should_auto_check({'last_check': 5000.0}, now=1000.0))
 
     def test_round_trip(self):
-        state = {'last_check': 123.5, 'dismissed_version': '0.11.0', 'last_seen_version': '0.10.2'}
+        state = {'last_check': 123.5, 'dismissed_version': '0.11.0', 'last_seen_version': '0.10.2',
+                 'auto_check': False}
         save_state(state, self.path)
         self.assertEqual(load_state(self.path), state)
         # Per-process temp files are cleaned up by the rename.
         self.assertEqual([p.name for p in self.path.parent.iterdir()], ['update.json'])
+
+    def test_set_auto_check_round_trips_and_suppresses_auto_checks_and_popups(self):
+        state = self.defaults()
+        set_auto_check(state, False, self.path)
+        self.assertFalse(state['auto_check'])
+        self.assertFalse(load_state(self.path)['auto_check'])
+        self.assertFalse(should_auto_check(state, now=update.CHECK_INTERVAL * 10))
+        self.assertFalse(should_notify(release(), '0.10.2', state))
+        set_auto_check(state, True, self.path)
+        self.assertTrue(load_state(self.path)['auto_check'])
+        self.assertTrue(should_auto_check(state, now=update.CHECK_INTERVAL * 10))
+        self.assertTrue(should_notify(release(), '0.10.2', state))
 
     def test_the_24h_boundary(self):
         state = record_checked(self.defaults(), now=1000.0, path=self.path)
@@ -255,7 +273,7 @@ class StateTest(unittest.TestCase):
         self.assertTrue(should_auto_check(self.defaults(), now=update.CHECK_INTERVAL))
 
     def test_notify_respects_dismissal(self):
-        state = {'last_check': 0.0, 'dismissed_version': '0.11.0', 'last_seen_version': '0.10.2'}
+        state = {'last_check': 0.0, 'dismissed_version': '0.11.0', 'last_seen_version': '0.10.2', 'auto_check': True}
         self.assertTrue(should_notify(release(), '0.10.2', self.defaults()))
         self.assertFalse(should_notify(release(), '0.10.2', state))
         self.assertFalse(should_notify(release('0.10.2'), '0.10.2', self.defaults()))

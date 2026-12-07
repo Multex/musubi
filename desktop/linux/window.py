@@ -2456,6 +2456,14 @@ class App(Gtk.Application):
         self.append_firewall_status(firewall_box)
         left.append(firewall_box)
 
+        updates_box = column(6, 'divider')
+        updates_box.append(text('Updates', 'caption', ellipsize=True))
+        auto_check = self.update_state.get('auto_check', True) if self.update_state is not None else True
+        updates_box.append(self.setting_switch('Check for updates automatically',
+                                               'Checks once a day when you open Musubi',
+                                               auto_check, self.on_auto_update_setting))
+        left.append(updates_box)
+
         right = column(10)
         right.set_hexpand(True)
         right.append(text('Phones', 'caption', ellipsize=True))
@@ -2573,6 +2581,11 @@ class App(Gtk.Application):
     def on_tray_setting(self, enabled):
         self.config['tray'] = enabled
         self.save_config()
+
+    def on_auto_update_setting(self, enabled):
+        if self.update_state is None:
+            self.update_state = update.load_state()
+        update.set_auto_check(self.update_state, bool(enabled))
 
     def link(self, title, url):
         widget = Gtk.Button(child=text(title, 'link-text'), halign=Gtk.Align.START)

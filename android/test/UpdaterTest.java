@@ -367,6 +367,15 @@ public class UpdaterTest {
         check(!Updater.shouldNotify(false, r11, "0.12.0", fresh), "older version");
         check(!Updater.shouldNotify(true, r12, "0.11.0", fresh), "Play never notifies");
 
+        Updater.State autoOff = new Updater.State(0, null, null, false);
+        Updater.State autoOn = new Updater.State(0, null, null, true);
+        check(!Updater.shouldAutoCheck(false, autoOff, now), "autoCheck=false skips auto check");
+        check(Updater.shouldAutoCheck(false, autoOn, now), "autoCheck=true allows auto check");
+        check(!Updater.shouldAutoCheck(true, autoOn, now), "Play skips auto check even when autoCheck=true");
+        check(!Updater.shouldNotify(false, r12, "0.11.0", autoOff), "autoCheck=false suppresses auto popup");
+        check(Updater.shouldNotify(false, r12, "0.11.0", autoOn), "autoCheck=true allows auto popup");
+        check(!Updater.shouldNotify(true, r12, "0.11.0", autoOn), "Play suppresses auto popup even when autoCheck=true");
+
         List<String> notes = Updater.whatsNewNotes(false);
         List<String> playNotes = Updater.whatsNewNotes(true);
         check(notes.size() == 3 && playNotes.size() == 2, "note counts");

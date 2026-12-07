@@ -3083,6 +3083,10 @@ public class MainActivity extends Activity {
             notificationsOff.setVisibility(prefs.getBoolean("ask_open", true) ? View.VISIBLE : View.GONE);
             generalSection.addView(notificationsOff);
         }
+        if (!BuildConfig.PLAY_STORE) {
+            generalSection.addView(prefRow("Check for updates automatically",
+                "Checks once a day when you open Musubi.", "update_auto_check", null));
+        }
 
         LinearLayout soundSection = column();
         settingsSoundLive = soundOn && soundArriving();
@@ -3472,7 +3476,8 @@ public class MainActivity extends Activity {
 
     private Updater.State updateState() {
         return new Updater.State(prefs.getLong("update_last_check", 0),
-            prefs.getString("update_dismissed", null), prefs.getString("update_seen_version", null));
+            prefs.getString("update_dismissed", null), prefs.getString("update_seen_version", null),
+            prefs.getBoolean("update_auto_check", true));
     }
 
     /** Shows What's new after an update, then checks for a newer release at most once a day. */
@@ -3534,7 +3539,7 @@ public class MainActivity extends Activity {
                     queueUpdateModal(() -> showUpdateAvailable(release, false));
                 } else if (Updater.shouldNotify(BuildConfig.PLAY_STORE, release, current, state) && screen != GAME) {
                     queueUpdateModal(() -> {
-                        if (screen != GAME) showUpdateAvailable(release, true);
+                        if (screen != GAME && updateState().autoCheck) showUpdateAvailable(release, true);
                     });
                 }
             } else if (manual) {
