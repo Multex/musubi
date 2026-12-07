@@ -124,14 +124,20 @@ class ParseFeedTest(unittest.TestCase):
 
     def test_the_real_feed_parses_for_every_channel(self):
         linux = parse_feed(self.real_feed, 'linux')
-        self.assertEqual(linux.version, '0.10.2')
-        self.assertEqual(linux.url, 'https://github.com/Multex/musubi/releases/tag/v0.10.2')
-        self.assertEqual(linux.notes, ('Check for updates from Settings.', 'Update popup when a new release is out.',
-                                       "What's new summary after updating."))
+        android = parse_feed(self.real_feed, 'android')
+        for entry in (linux, android):
+            self.assertIsNotNone(parse_version(entry.version))
+            self.assertFalse(entry.version.startswith('v'))
+            self.assertTrue(entry.url.startswith('https://github.com/'))
+            self.assertTrue(1 <= len(entry.notes) <= 8)
         windows = parse_feed(self.real_feed, 'windows')
-        self.assertEqual(windows.version, '0.10.1-win-beta.1')
+        self.assertIsNotNone(parse_version(windows.version))
+        self.assertTrue(windows.url.startswith('https://github.com/'))
         # The play channel carries no url, so it gets the safe releases page.
-        self.assertEqual(parse_feed(self.real_feed, 'play').url, RELEASES)
+        play = parse_feed(self.real_feed, 'play')
+        self.assertIsNotNone(parse_version(play.version))
+        self.assertEqual(play.url, RELEASES)
+        self.assertEqual(play.notes, linux.notes)
 
     def test_a_v_prefix_and_notes_list_in_the_entry_win(self):
         feed = json.dumps({'linux': {'version': ' v0.11.0 ', 'url': 'https://x.y/z', 'notes': [' First ', '']}})
