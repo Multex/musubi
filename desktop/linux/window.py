@@ -20,6 +20,7 @@ gi.require_version('Gtk', '4.0')
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
 import system  # noqa: E402
+import update  # noqa: E402 (not through system, which Windows swaps for its own)
 from core import VERSION  # noqa: E402 (not through system, which Windows swaps for its own)
 
 log = logging.getLogger('musubi')
@@ -107,6 +108,8 @@ switch:checked { background: #E6DEC8; border-color: #E6DEC8; }
 switch:checked slider { background: #0D0C0A; }
 switch image { color: transparent; }
 switch:focus-visible { outline: 2px solid #FF9E1B; outline-offset: 2px; }
+.modal-scrim { background: rgba(13, 12, 10, 0.72); }
+.modal-card { background: #171512; border: 1px solid #332E28; border-radius: 10px; padding: 20px 22px; }
 """
 
 
@@ -1015,6 +1018,16 @@ class App(Gtk.Application):
         self.settings_panel = None
         self.phones_panel = None
         self.local_ip, self.network = None, None
+        # Modals live in an overlay over the shell; all of this stays light so __init__ does no disk or network I/O.
+        self.overlay = None
+        self.shell = None
+        self.modal_scrim = None
+        self.modal_close_cb = None
+        self.pending_modal = None
+        self.update_state = None
+        self.update_checking = False
+        self.update_status = None
+        self.update_status_is_error = False
 
     def do_activate(self):
         if self.window is not None:
@@ -1029,6 +1042,7 @@ class App(Gtk.Application):
         GLib.timeout_add_seconds(FIREWALL_CHECK_SECONDS, self.check_firewall)
         self.refresh()
         self.show_window()
+        self.start_update_checks()
 
     def do_startup(self):
         Gtk.Application.do_startup(self)
@@ -1205,7 +1219,14 @@ class App(Gtk.Application):
 
         self.pages.connect('notify::visible-child-name', lambda *_: self.sync_watch())
         shell.append(self.pages)
-        self.window.set_child(shell)
+        # Modals overlay the whole shell, so the window's child is an overlay and the shell sits inside it.
+        self.shell = shell
+        self.overlay = Gtk.Overlay()
+        self.overlay.set_child(shell)
+        self.window.set_child(self.overlay)
+        escape = Gtk.EventControllerKey()
+        escape.connect('key-pressed', self.on_key_pressed)
+        self.window.add_controller(escape)
 
     def sync_watch(self):
         if self.window is None:
@@ -1219,6 +1240,180 @@ class App(Gtk.Application):
     def show_window(self):
         self.window.present()
         self.sync_watch()
+
+    def on_key_pressed(self, _controller, keyval, _keycode, _state):
+        if keyval == Gdk.KEY_Escape and self.modal_scrim is not None:
+            self.close_modal(invoke_callback=True)
+            return True
+        return False
+
+    def show_modal(self, title, body=None, bullets=(), primary_label=None, on_primary=None, close_label='Close',
+                   on_close=None):
+        """Lay a card over the shell; only one shows at a time and the next waits in pending_modal."""
+        if self.overlay is None:
+            return  # No window built yet, as in a headless test; there is nothing to cover.
+        if self.modal_scrim is not None:
+            self.pending_modal = (title, body, bullets, primary_label, on_primary, close_label, on_close)
+            return
+        scrim = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True, vexpand=True,
+                        halign=Gtk.Align.FILL, valign=Gtk.Align.FILL)
+        scrim.add_css_class('modal-scrim')
+        click = Gtk.GestureClick()
+        click.connect('released', self.on_scrim_released)
+        scrim.add_controller(click)
+
+        card = column(12, 'modal-card')
+        card.set_size_request(400, -1)
+        card.set_halign(Gtk.Align.CENTER)
+        card.set_valign(Gtk.Align.CENTER)
+        card.set_hexpand(True)
+        card.set_vexpand(True)
+        heading = text(title, 'page-title', wrap=True)
+        heading.set_max_width_chars(36)
+        card.append(heading)
+        if body:
+            detail = text(body, 'detail', wrap=True)
+            detail.set_max_width_chars(44)
+            card.append(detail)
+        if bullets:
+            items = column(6)
+            for item in bullets:
+                row = text(f'• {item}', 'body', wrap=True)
+                row.set_max_width_chars(42)
+                items.append(row)
+            card.append(items)
+        buttons = Gtk.Box(spacing=8, halign=Gtk.Align.END)
+        close_btn = primary_btn = None
+        if close_label:
+            close_btn = button(close_label, lambda: self.close_modal(invoke_callback=True), align=None)
+            buttons.append(close_btn)
+        if primary_label:
+            def on_primary_click():
+                if on_primary:
+                    on_primary()
+                # The action already decided what to remember, so closing adds nothing.
+                self.close_modal(invoke_callback=False)
+            primary_btn = button(primary_label, on_primary_click, css='primary', align=None)
+            buttons.append(primary_btn)
+        card.append(buttons)
+        scrim.append(card)
+
+        self.modal_scrim = scrim
+        self.modal_close_cb = on_close
+        self.shell.set_sensitive(False)
+        self.overlay.add_overlay(scrim)
+        (primary_btn or close_btn or scrim).grab_focus()
+
+    def on_scrim_released(self, gesture, _n_press, x, y):
+        # A click on the card itself lands on a child, so only a pick of the bare scrim closes it.
+        if gesture.get_widget().pick(x, y, Gtk.PickFlags.DEFAULT) is gesture.get_widget():
+            self.close_modal(invoke_callback=True)
+
+    def close_modal(self, invoke_callback=True):
+        """Take the card down, run its close callback, then open the one that waited, if any."""
+        if self.modal_scrim is None:
+            return
+        self.overlay.remove_overlay(self.modal_scrim)
+        self.modal_scrim = None
+        callback, self.modal_close_cb = self.modal_close_cb, None
+        if self.shell is not None:
+            self.shell.set_sensitive(True)
+        if invoke_callback and callback is not None:
+            callback()
+        if self.pending_modal is not None:
+            pending, self.pending_modal = self.pending_modal, None
+            self.show_modal(*pending)
+
+    def open_url(self, url):
+        """Open a link in the user's browser, with a fallback for older GTK."""
+        try:
+            if hasattr(Gtk, 'UriLauncher'):
+                Gtk.UriLauncher(uri=url).launch(self.window, None, None)
+            else:
+                Gio.AppInfo.launch_default_for_uri(url, None)
+        except GLib.Error as ex:
+            log.warning('could not open %s: %s', url, ex)
+
+    def start_update_checks(self):
+        """What's new first, then a feed check if the last one is a day old or more."""
+        self.update_state = update.load_state()
+        existing_install = update.core.CONFIG_FILE.exists()
+        if update.pending_whats_new(VERSION, self.update_state, existing_install=existing_install):
+            update.record_seen_version(self.update_state, VERSION)
+            self.show_whats_new_modal()
+        elif self.update_state['last_seen_version'] != VERSION:
+            update.record_seen_version(self.update_state, VERSION)
+        if update.should_auto_check(self.update_state):
+            self.check_for_updates(manual=False)
+
+    def check_for_updates(self, manual=True):
+        """Ask the feed in a thread, then bring the answer back to the main loop."""
+        if self.update_checking:
+            return
+        self.update_checking = True
+        if manual:
+            self.update_status = 'Checking for updates...'
+            self.update_status_is_error = False
+            self._refresh_settings_if_visible()
+
+        def work():
+            release, error = None, None
+            try:
+                release = update.fetch_latest(channel=update.current_channel())
+            except (OSError, ValueError) as ex:
+                error = ex
+            GLib.idle_add(self._on_update_result, release, error, manual)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _refresh_settings_if_visible(self):
+        if self.window is not None and self.pages.get_visible_child_name() == 'settings':
+            self.refresh_settings()
+
+    def _on_update_result(self, release, error, manual):
+        self.update_checking = False
+        if self.window is None:
+            return False
+        if self.update_state is None:
+            self.update_state = update.load_state()
+        if error is not None:
+            log.info('update check failed: %s', error)
+            if manual:
+                self.update_status = "Couldn't check for updates. Check your connection and try again."
+                self.update_status_is_error = True
+        else:
+            update.record_checked(self.update_state)
+            if update.is_newer(release.version, VERSION):
+                if manual:
+                    self.update_status = f'Musubi {release.version} is available.'
+                    self.update_status_is_error = False
+                    self.show_update_modal(release, remember_dismiss=False)
+                elif update.should_notify(release, VERSION, self.update_state):
+                    self.show_update_modal(release, remember_dismiss=True)
+            elif manual:
+                self.update_status = 'You are on the latest version.'
+                self.update_status_is_error = False
+        # Every result re-enables the button, the automatic ones too.
+        self._refresh_settings_if_visible()
+        return False
+
+    def show_update_modal(self, release, remember_dismiss=True):
+        """The new-release card; Later keeps this version quiet on the next launches."""
+        on_dismiss = (lambda: update.dismiss_update(self.update_state, release.version)) if remember_dismiss else None
+
+        def on_download():
+            self.open_url(release.url)
+            if on_dismiss is not None:
+                on_dismiss()
+
+        self.show_modal(f'Musubi {release.version} is available',
+                        body=f'You are running {VERSION}. Download the new release from GitHub.',
+                        bullets=release.notes, primary_label='Download update', on_primary=on_download,
+                        close_label='Later', on_close=on_dismiss)
+
+    def show_whats_new_modal(self):
+        self.show_modal(f"What's new in Musubi {VERSION}", bullets=update.WHATS_NEW,
+                        primary_label='Got it', close_label=None)
 
     def on_hub_output(self, fd, condition):
         if condition & GLib.IOCondition.IN:
@@ -2289,6 +2484,18 @@ class App(Gtk.Application):
             logs.update_property([Gtk.AccessibleProperty.LABEL], ['Open logs'])
             logs.connect('clicked', lambda _: self.open_logs())
             about_box.append(logs)
+        updates = Gtk.Button(child=text('Check for updates', 'link-text'), halign=Gtk.Align.START)
+        updates.add_css_class('row')
+        updates.update_property([Gtk.AccessibleProperty.LABEL], ['Check for updates'])
+        updates.set_sensitive(not self.update_checking)
+        updates.connect('clicked', lambda _: self.check_for_updates(manual=True))
+        about_box.append(updates)
+        if self.update_status:
+            status = text(self.update_status, 'detail' if self.update_status_is_error else 'caption', wrap=True)
+            status.set_max_width_chars(28)
+            if self.update_status_is_error:
+                status.add_css_class('alert')
+            about_box.append(status)
         right.append(about_box)
         right.append(spacer())
         version_line = text(f'Musubi {VERSION} · MIT license', 'mono', ellipsize=True)
