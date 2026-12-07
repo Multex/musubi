@@ -88,7 +88,8 @@ public class UpdaterTest {
         check(Updater.safeDownloadUrl("  https://github.com/x  ", FALLBACK).equals("https://github.com/x"), "trimmed");
         check(Updater.safeDownloadUrl("HTTPS://GitHub.com/x", FALLBACK).equals("HTTPS://GitHub.com/x"), "scheme case");
         for (String bad : new String[] {null, "", "http://github.com/x", "https://user@/x", "https://:443/x", "https:///no-host",
-                "https://", "http://", "javascript:alert(1)", "ftp://h/x", "market://details?id=x", "https://bad host/x", "//github.com/x"}) {
+                "https://", "http://", "javascript:alert(1)", "ftp://h/x", "market://details?id=x", "https://bad host/x",
+                "//github.com/x", "https://github.com@evil.com/x", "https://user:pass@example.com/x"}) {
             check(Updater.safeDownloadUrl(bad, FALLBACK).equals(FALLBACK), "falls back for " + bad);
         }
 
@@ -101,6 +102,9 @@ public class UpdaterTest {
         check(!Updater.isAllowedFeedUrl("http://evil.example/u.json", true), "remote http");
         check(!Updater.isAllowedFeedUrl("http://127.0.0.1.evil.example/u.json", true), "lookalike host");
         check(!Updater.isAllowedFeedUrl("http://127.0.0.1@evil.example/u.json", true), "userinfo trick");
+        check(!Updater.isAllowedFeedUrl("https://github.com@evil.com/x", true), "https userinfo");
+        check(!Updater.isAllowedFeedUrl("https://user:pass@example.com/x", true), "https user and password");
+        check(!Updater.isAllowedFeedUrl("http://user@127.0.0.1:8000/updates.json", true), "local http userinfo");
         check(!Updater.isAllowedFeedUrl("http://127.0.0.1:8000/u.json", false), "local http refused when disallowed");
         check(!Updater.isAllowedFeedUrl("http://localhost/u.json", false), "localhost refused when disallowed");
         check(!Updater.isAllowedFeedUrl("https:///x", true), "https without host");

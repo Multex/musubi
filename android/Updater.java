@@ -187,7 +187,9 @@ final class Updater {
         String stripped = url.trim();
         try {
             URI uri = new URI(stripped);
-            if ("https".equalsIgnoreCase(uri.getScheme()) && !hostOf(uri).isEmpty()) return stripped;
+            if ("https".equalsIgnoreCase(uri.getScheme()) && !hostOf(uri).isEmpty() && uri.getRawUserInfo() == null) {
+                return stripped;
+            }
         } catch (URISyntaxException invalid) {
             // Falls through to the fallback.
         }
@@ -204,6 +206,7 @@ final class Updater {
             return false;
         }
         String host = hostOf(uri);
+        if (uri.getRawUserInfo() != null) return false;
         if ("https".equalsIgnoreCase(uri.getScheme()) && !host.isEmpty()) return true;
         if (!allowLocalHttp || !"http".equalsIgnoreCase(uri.getScheme())) return false;
         host = host.toLowerCase(Locale.ROOT);

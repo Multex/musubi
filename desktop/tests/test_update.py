@@ -82,7 +82,8 @@ class UrlTest(unittest.TestCase):
 
     def test_everything_else_falls_back_to_the_releases_page(self):
         for bad in (None, '', 'http://github.com/Multex/musubi', 'ftp://example.com/x', 'javascript:alert(1)',
-                    'https:///no-host', 'https://[::1', 'https://user@/x', 'https://:443/x', 'https://@/x'):
+                    'https:///no-host', 'https://[::1', 'https://user@/x', 'https://:443/x', 'https://@/x',
+                    'https://github.com@evil.com/x', 'https://user:pass@example.com/x'):
             with self.subTest(bad=bad):
                 self.assertEqual(safe_download_url(bad), RELEASES)
 
@@ -101,6 +102,12 @@ class UrlTest(unittest.TestCase):
                        'not a url', 'http://[::1', ''):
             with self.subTest(remote=remote):
                 self.assertEqual(resolve_feed_url({'MUSUBI_UPDATES_URL': remote}), UPDATES_URL)
+
+    def test_feed_override_rejects_userinfo(self):
+        for bad in ('https://github.com@evil.com/x', 'https://user:pass@example.com/x',
+                    'http://user@127.0.0.1:8000/updates.json'):
+            with self.subTest(bad=bad):
+                self.assertEqual(resolve_feed_url({'MUSUBI_UPDATES_URL': bad}), UPDATES_URL)
 
     def test_no_override_means_the_public_feed(self):
         with mock.patch.dict(update.os.environ, {'MUSUBI_UPDATES_URL': 'https://example.com/x'}):

@@ -103,7 +103,7 @@ def safe_download_url(url):
             parts = urllib.parse.urlsplit(stripped)
         except ValueError:
             return RELEASES_URL
-        if parts.scheme == 'https' and parts.hostname:
+        if parts.scheme == 'https' and parts.hostname and parts.username is None and parts.password is None:
             return stripped
     return RELEASES_URL
 
@@ -115,6 +115,8 @@ def _is_allowed_feed_url(value, allow_local_http=True):
     try:
         parts = urllib.parse.urlsplit(value)
     except ValueError:
+        return False
+    if parts.username is not None or parts.password is not None:
         return False
     host = parts.hostname or ''
     if parts.scheme == 'https' and host:
