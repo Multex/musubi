@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
@@ -61,6 +62,25 @@ class FakeTray:
 
     def close(self):
         self.closed = True
+
+
+def window_env(folder, feed='http://127.0.0.1:9/updates.json'):
+    """A window process that keeps its config, update state and logs in `folder` and never asks the live feed."""
+    return {**os.environ, 'APPDATA': str(folder), 'LOCALAPPDATA': str(folder), 'XDG_CONFIG_HOME': str(folder),
+            'MUSUBI_UPDATES_URL': feed, 'NO_PROXY': '127.0.0.1'}
+
+
+def need_display(test):
+    try:
+        import cairo  # noqa: F401
+        import gi
+        gi.require_version('Gtk', '4.0')
+        gi.require_version('PangoCairo', '1.0')
+        from gi.repository import Gtk
+        if not Gtk.init_check():
+            test.skipTest('needs a display')
+    except (ImportError, ValueError):
+        test.skipTest('needs GTK 4 and PyCairo')
 
 
 class HubTest(unittest.TestCase):
@@ -362,7 +382,7 @@ class WindowExitTest(unittest.TestCase):
             "gtk_window.App.run = fake_run\n"
             "gtk_window.main()\n"
         )
-        env = {**os.environ, 'LOCALAPPDATA': str(local_app_data)}
+        env = window_env(local_app_data)
         proc = subprocess.Popen([sys.executable, '-c', code], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
         try:
             self.assertEqual(proc.wait(timeout=2), 0)
@@ -378,16 +398,7 @@ class WindowExitTest(unittest.TestCase):
 
 class WindowsWindowUITest(unittest.TestCase):
     def test_unplugged_mic_and_windows_copy_and_drawing(self):
-        try:
-            import cairo  # noqa: F401
-            import gi
-            gi.require_version('Gtk', '4.0')
-            gi.require_version('PangoCairo', '1.0')
-            from gi.repository import Gtk
-            if not Gtk.init_check():
-                self.skipTest('needs a display')
-        except (ImportError, ValueError):
-            self.skipTest('needs GTK 4 and PyCairo')
+        need_display(self)
 
         temp_dir = Path(tempfile.mkdtemp())
         code = f"""
@@ -582,13 +593,141 @@ for widget, w, h in (
 
 app.window.destroy()
 """
-        env = {**os.environ, 'LOCALAPPDATA': str(temp_dir), 'XDG_CONFIG_HOME': str(temp_dir)}
+        env = window_env(temp_dir)
         proc = subprocess.run([sys.executable, '-c', code], stdin=subprocess.DEVNULL, capture_output=True, text=True,
                               env=env, timeout=10)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         log_text = (temp_dir / 'musubi' / 'musubi-window.log').read_text(encoding='utf-8')
         for bad in ('Traceback', 'ERROR', 'CRITICAL'):
             self.assertNotIn(bad, log_text)
+
+
+# Run in the window's own process: argv[1] is the windows folder, argv[2] is 'auto' or 'off'.
+UPDATE_SCRIPT = r"""
+import json, sys, time
+sys.path.insert(0, sys.argv[1])
+import gtk_window
+from gtk_window import GLib, Gtk, window
+
+def walk(widget):
+    yield widget
+    child = widget.get_first_child()
+    while child is not None:
+        yield from walk(child)
+        child = child.get_next_sibling()
+
+def labels(root):
+    return [w.get_label() for w in walk(root) if isinstance(w, Gtk.Label)]
+
+def click(root, label):
+    next(w for w in walk(root) if isinstance(w, Gtk.Button) and label in labels(w)).emit('clicked')
+
+def box(title):
+    return next(w for w in walk(app.settings_panel) if w.has_css_class('divider') and labels(w)[0] == title)
+
+def pump(done):
+    end = time.monotonic() + 5
+    while not done():
+        assert time.monotonic() < end, 'timed out'
+        GLib.MainContext.default().iteration(False)
+        time.sleep(0.01)
+
+def state():
+    return json.loads(window.update.STATE_FILE.read_text())
+
+opened = []
+gtk_window.webbrowser.open = lambda url: opened.append(url) or True
+app = gtk_window.App()
+app.register()
+app.read_hub = lambda: None
+app.show_window = lambda: None  # No window flashing up on a developer's screen.
+app.do_activate()
+
+whats_new = f"What's new in Musubi {window.VERSION}"
+assert labels(app.modal_scrim)[0] == whats_new, labels(app.modal_scrim)
+assert state()['last_seen_version'] == window.VERSION
+
+app.pages.set_visible_child_name('settings')
+app.refresh_settings()
+switch = next(w for w in walk(box('Updates')) if isinstance(w, Gtk.Switch))
+
+if sys.argv[2] == 'off':
+    assert not app.update_checking
+    assert not switch.get_active()
+    switch.set_active(True)
+    assert state()['auto_check'] is True
+    assert not app.update_checking
+else:
+    assert switch.get_active()
+    pump(lambda: app.pending_modal is not None)
+    click(app.modal_scrim, 'Got it')
+    assert labels(app.modal_scrim)[0] == 'Musubi 99.0.0 is available', labels(app.modal_scrim)
+    assert 'Windows news' in ' '.join(labels(app.modal_scrim))
+    click(app.modal_scrim, 'Download update')
+    assert app.modal_scrim is None
+    assert opened == ['https://example.com/musubi'], opened
+    assert state()['dismissed_version'] == '99.0.0'
+
+    click(box('About'), 'Check for updates')
+    pump(lambda: not app.update_checking)
+    assert 'Musubi 99.0.0 is available.' in labels(box('About')), labels(box('About'))
+    click(app.modal_scrim, 'Later')
+
+    about = [labels(w)[0] for w in walk(box('About')) if isinstance(w, Gtk.Button)]
+    assert about == ['Setup guide', 'Source code', 'Open logs', 'Check for updates'], about
+    assert 'Open logs' not in labels(box('Updates'))
+    del opened[:]
+    click(box('About'), 'Setup guide')
+    assert opened == [window.REPO + '#setup'], opened
+
+app.window.destroy()
+"""
+
+
+class WindowsUpdateTest(unittest.TestCase):
+    def setUp(self):
+        need_display(self)
+        requests = self.requests = []
+        entry = {'version': '99.0.0', 'url': 'https://example.com/musubi', 'notes': ['Windows news']}
+        feed = json.dumps({'windows': entry, 'linux': entry}).encode()
+
+        class Feed(BaseHTTPRequestHandler):
+            def do_GET(self):
+                requests.append(self.path)
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(feed)
+
+            def log_message(self, *args):
+                pass
+
+        server = ThreadingHTTPServer(('127.0.0.1', 0), Feed)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.feed = f'http://127.0.0.1:{server.server_address[1]}/updates.json'
+        self.folder = Path(tempfile.mkdtemp())
+        # An install that ran before has a config, which is what earns it the What's new card.
+        core.save_config({'phones': {}, 'tray': True, 'sound_enabled': True}, self.folder / 'musubi' / 'config.json')
+
+    def run_window(self, mode):
+        proc = subprocess.run([sys.executable, '-c', UPDATE_SCRIPT, str(paths.DESKTOP / 'windows'), mode],
+                              stdin=subprocess.DEVNULL, capture_output=True, env=window_env(self.folder, self.feed),
+                              timeout=20)
+        # The window sends its stderr to its log, so a failed assert is only readable there.
+        log_text = (self.folder / 'musubi' / 'musubi-window.log').read_text(encoding='utf-8', errors='replace')
+        self.assertEqual(proc.returncode, 0, log_text)
+        for bad in ('Traceback', 'ERROR', 'CRITICAL'):
+            self.assertNotIn(bad, log_text)
+
+    def test_opening_the_window_checks_the_feed_and_offers_the_download(self):
+        self.run_window('auto')
+        self.assertEqual(len(self.requests), 2)  # The check on opening, then the button's.
+
+    def test_with_automatic_checks_off_the_feed_is_not_asked(self):
+        (self.folder / 'musubi' / 'update.json').write_text(json.dumps({'auto_check': False}))
+        self.run_window('off')
+        self.assertEqual(self.requests, [])
 
 
 if __name__ == '__main__':

@@ -2590,7 +2590,7 @@ class App(Gtk.Application):
     def link(self, title, url):
         widget = Gtk.Button(child=text(title, 'link-text'), halign=Gtk.Align.START)
         widget.add_css_class('row')
-        widget.connect('clicked', lambda _: Gtk.UriLauncher(uri=url).launch(self.window, None, None))
+        widget.connect('clicked', lambda _: self.open_url(url))
         return widget
 
     def log_dir(self):

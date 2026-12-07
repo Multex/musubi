@@ -397,25 +397,21 @@ class App(window.App):
         if self.tray_caption is not None:
             self.tray_caption.set_label(self.tray_detail(enabled))
 
-    def refresh_settings(self):
-        window.App.refresh_settings(self)
-        # The About box is the only divided block in the right column.
-        about = self.settings_panel.get_last_child().get_last_child().get_first_child()
-        while not about.has_css_class('divider'):
-            about = about.get_next_sibling()
-        logs = Gtk.Button(child=window.text('Open logs', 'link-text'), halign=Gtk.Align.START)
-        logs.add_css_class('row')
-        logs.update_property([Gtk.AccessibleProperty.LABEL], ['Open logs'])
-        logs.connect('clicked', lambda _: self.open_logs())
-        about.append(logs)
+    def log_dir(self):
+        return win_main.LOG_FILE.parent
 
     def open_logs(self):
-        folder = win_main.LOG_FILE.parent
+        folder = self.log_dir()
         folder.mkdir(parents=True, exist_ok=True)
         try:
             os.startfile(str(folder))
         except (AttributeError, OSError):  # Only Windows has startfile.
             webbrowser.open(folder.as_uri())
+
+    def open_url(self, url):
+        # Windows' own handler, as for the driver page; the shared GTK launcher call would fail silently.
+        if not webbrowser.open(url):
+            log.warning('could not open %s', url)
 
     def do_startup(self):
         window.App.do_startup(self)
@@ -447,6 +443,7 @@ class App(window.App):
         self.refresh()
         self.show_window()
         log.info('window shown after %.1f s', time.perf_counter() - STARTED)
+        self.start_update_checks()
 
     def read_hub(self):
         # Raw os.read avoids holding BufferedReader's lock on sys.stdin during shutdown.
