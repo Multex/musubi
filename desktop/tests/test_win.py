@@ -217,9 +217,10 @@ class ConsoleTest(unittest.TestCase):
 class SoundTest(unittest.TestCase):
     def start(self, sound):
         """start(), then wait for the opening it does on its own thread."""
+        before = set(threading.enumerate())
         sound.start()
-        thread = sound.opening
-        if thread is not None:
+        # Not sound.opening: the thread clears it before it logs.
+        for thread in set(threading.enumerate()) - before:
             thread.join(2)
 
     def test_a_failed_start_waits_for_a_stop_before_trying_again(self):
