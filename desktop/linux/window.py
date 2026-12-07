@@ -77,12 +77,13 @@ button:hover { background: #171512; }
 button:active { background: #332E28; }
 button:focus-visible { outline: 2px solid #FF9E1B; outline-offset: 2px; }
 button:disabled { color: #8F8573; border-color: #332E28; opacity: 0.5; }
-button.primary { min-height: 32px; min-width: 112px; background: #E6DEC8; color: #0D0C0A; border: none;
-                 font-size: 15px; font-weight: 700; }
+/* 600 avoids FreeType faux-bolding Roboto Medium when Roboto Bold is missing. */
+button.primary { min-height: 32px; min-width: 112px; padding: 4px 18px; background: #E6DEC8; color: #0D0C0A;
+                 border: none; font-size: 15px; font-weight: 600; }
 button.primary:hover { background: #F4EDDA; }
 button.primary:active { background: #CFC7B2; }
 button.plain { border: none; }
-button.down { background: #E6DEC8; color: #0D0C0A; border-color: #E6DEC8; font-weight: 700; }
+button.down { background: #E6DEC8; color: #0D0C0A; border-color: #E6DEC8; font-weight: 600; }
 button.down:hover { background: #F4EDDA; }
 button.down:active { background: #CFC7B2; }
 button.back-btn { min-height: 28px; padding: 4px 6px; border: none; border-radius: 6px; }
