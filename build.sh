@@ -4,30 +4,40 @@ set -eu
 
 # The Google Play build leaves out the GitHub releases link; everything else is the same.
 PLAY=false
+TEST_ONLY=false
 case "${1:-}" in
     "") ;;
     --play) PLAY=true ;;
-    *) echo "usage: ./build.sh [--play]" >&2; exit 1 ;;
+    --test) TEST_ONLY=true ;;
+    *) echo "usage: ./build.sh [--play|--test]" >&2; exit 1 ;;
 esac
-[ "$#" -le 1 ] || { echo "usage: ./build.sh [--play]" >&2; exit 1; }
+[ "$#" -le 1 ] || { echo "usage: ./build.sh [--play|--test]" >&2; exit 1; }
 
 cd "$(dirname "$0")/android"
 
-SDK=${ANDROID_HOME:-$HOME/Android/Sdk}
-TOOLS=$SDK/build-tools/34.0.0
-JAR=$SDK/platforms/android-28/android.jar
 # d8 crashes on newer JDKs (seen on 27), so this must point at Java 17.
 export JAVA_HOME=${JAVA_HOME:-/usr/lib/jvm/java-17-temurin}
 export PATH="$JAVA_HOME/bin:$PATH"
 
-rm -rf build
-mkdir -p build/classes build/test build/gen/io/github/multex/musubi
+# Drops the APK tools and build/ wipe for --test so CI can run unit tests without the Android SDK.
+if [ "$TEST_ONLY" = true ]; then
+    rm -rf build/test
+    mkdir -p build/test
+else
+    rm -rf build
+    mkdir -p build/classes build/test build/gen/io/github/multex/musubi
+fi
 javac -d build/test ButtonMap.java AudioBuffer.java Deadzone.java PlayerSlots.java Updater.java test/ButtonMapTest.java test/AudioBufferTest.java test/DeadzoneTest.java test/PlayerSlotsTest.java test/UpdaterTest.java
 java -ea -cp build/test io.github.multex.musubi.ButtonMapTest
 java -ea -cp build/test io.github.multex.musubi.AudioBufferTest
 java -ea -cp build/test io.github.multex.musubi.DeadzoneTest
 java -ea -cp build/test io.github.multex.musubi.PlayerSlotsTest
 java -ea -cp build/test io.github.multex.musubi.UpdaterTest
+[ "$TEST_ONLY" = true ] && exit 0
+
+SDK=${ANDROID_HOME:-$HOME/Android/Sdk}
+TOOLS=$SDK/build-tools/34.0.0
+JAR=$SDK/platforms/android-28/android.jar
 
 if [ "$PLAY" = true ]; then
     PLAY_STORE=true
