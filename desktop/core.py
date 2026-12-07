@@ -8,7 +8,7 @@ import time
 from array import array
 from pathlib import Path
 
-VERSION = '0.10.1'
+VERSION = '0.11.0'
 PORT = 9999
 # The app resends the state 20 times per second, so this means the link is gone.
 TIMEOUT = 0.5
@@ -514,6 +514,16 @@ class Bridge:
                 self._close_pad(slot)
 
 
+def local_ip():
+    """This PC's address on the network it reaches the internet through, or None. Connecting a UDP socket sends nothing."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.connect(('192.0.2.1', 9))
+            return probe.getsockname()[0]
+    except OSError:
+        return None
+
+
 def write_event(fd, event):
     """A slow window must never delay the pad, so a full pipe drops this event instead of blocking."""
     try:
@@ -569,6 +579,7 @@ def load_config(path=CONFIG_FILE):
 
 def save_config(config, path=CONFIG_FILE):
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix('.tmp')
+    # Per process: the hub and the window both save, and a shared name could rename a half-written file.
+    temporary = path.with_suffix(f'.{os.getpid()}.tmp')
     temporary.write_text(json.dumps(config, indent=2))
     temporary.replace(path)

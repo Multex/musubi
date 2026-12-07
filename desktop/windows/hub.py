@@ -172,7 +172,7 @@ class Hub:
             log.error('bind: %s', ex)
             self.error = f'Another program is using UDP port {self.port}. Is Musubi already running?'
             return
-        log.info('listening, local address %s', win_main.local_ip())
+        log.info('listening, local address %s', core.local_ip())
         self.receiver = Receiver(sock, self.on_receiver_event, self.watch, make_pad=self.make_pad,
                                  config_path=self.config_path, make_sound=self.make_sound)
         self.receiver.driver_missing = self.driver_missing

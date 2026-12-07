@@ -1,0 +1,22 @@
+{
+  "android": {
+    "version": "0.11.0",
+    "url": "https://github.com/Multex/musubi/releases/tag/v0.11.0"
+  },
+  "play": {
+    "version": "0.11.0"
+  },
+  "linux": {
+    "version": "0.11.0",
+    "url": "https://github.com/Multex/musubi/releases/tag/v0.11.0"
+  },
+  "windows": {
+    "version": "0.10.1-win-beta.1",
+    "url": "https://github.com/Multex/musubi/releases/tag/v0.10.1-win-beta.1"
+  },
+  "notes": [
+    "Check for updates anytime in Settings.",
+    "Get a one-time popup when a new version is out, or turn off automatic checks in Settings.",
+    "See a summary of what changed after updating."
+  ]
+}

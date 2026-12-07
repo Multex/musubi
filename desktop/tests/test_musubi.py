@@ -1088,12 +1088,28 @@ class PhoneAudioTest(unittest.TestCase):
         self.assertEqual(self.pactl.calls[-1], audio.LOAD)
         self.assertIs(self.sound.capture, self.capture)
 
-    def test_capture_that_dies_retries_only_after_stop(self):
+    def test_capture_that_dies_retries_once_after_a_wait_then_only_after_stop(self):
+        now = [100.0]
+        self.sound.clock = lambda: now[0]
         self.sound.start()
-        with mock.patch('sys.stderr'), mock.patch.object(audio.os, 'read', return_value=b''):
+        # After a PipeWire restart the sink is already gone, so unloading it fails too.
+        gone = subprocess.CalledProcessError(1, 'pactl')
+        with mock.patch.object(audio.os, 'read', return_value=b''), \
+                mock.patch.object(self.sound, '_pactl', side_effect=gone):
             self.assertEqual(self.sound.read(), [])
+        self.assertFalse(self.sound.failed)
+        calls = len(self.pactl.calls)
+        self.sound.start()
+        self.assertEqual(len(self.pactl.calls), calls)
+        now[0] += audio.RETRY_AFTER
+        self.sound.start()
+        self.assertEqual(self.pactl.calls[-1], audio.LOAD)
+        # Dying again before any sound flowed gives up until stop.
+        with mock.patch('sys.stderr'), mock.patch.object(audio.os, 'read', return_value=b''):
+            self.sound.read()
         self.assertTrue(self.sound.failed)
         calls = len(self.pactl.calls)
+        now[0] += audio.RETRY_AFTER
         self.sound.start()
         self.assertEqual(len(self.pactl.calls), calls)
         self.sound.stop()
@@ -1120,9 +1136,8 @@ class PhoneAudioTest(unittest.TestCase):
     def test_stop_clears_failure_even_when_unload_fails(self):
         self.sound.start()
         self.pactl.fail = True
-        with mock.patch('sys.stderr', new_callable=io.StringIO) as stderr:
+        with self.assertLogs(audio.log, 'WARNING'):
             self.sound.stop()
-        self.assertEqual(stderr.getvalue().count('\n'), 1)
         self.assertFalse(self.sound.failed)
         self.pactl.fail = False
         self.sound.start()

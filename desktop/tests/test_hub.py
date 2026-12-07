@@ -564,7 +564,7 @@ settings_labels = all_labels(app.settings_panel)
 assert 'Start with my PC' in settings_labels, settings_labels
 assert 'Coming to Windows' in settings_labels, settings_labels
 assert 'Open logs' in settings_labels, settings_labels
-assert count_switches(app.settings_panel) == 1, count_switches(app.settings_panel)
+assert count_switches(app.settings_panel) == 2, count_switches(app.settings_panel)
 assert app.tray_caption.get_label() == 'Closing the window keeps Musubi on'
 app.on_tray_setting(False)
 assert app.tray_caption.get_label() == 'Closing the window stops Musubi'

@@ -20,6 +20,8 @@ SINK = 'musubi'
 LOAD = ['pactl', 'load-module', 'module-null-sink', f'sink_name={SINK}',
         'sink_properties=device.description=Musubi']
 # The latency request also shrinks PipeWire's quantum to 256 frames, so reads arrive every 5.3 ms instead of 21.
+# A PipeWire restart kills parec, so one retry after this long brings the sound back without a toggle.
+RETRY_AFTER = 5
 CAPTURE = ['parec', '-d', f'{SINK}.monitor', '--raw', '--format=s16le', f'--rate={RATE}',
            f'--channels={CHANNELS}', '--latency-msec=5']
 
@@ -27,9 +29,13 @@ CAPTURE = ['parec', '-d', f'{SINK}.monitor', '--raw', '--format=s16le', f'--rate
 class PhoneAudio:
     """The "Musubi" sink and its capture, which exist only while a phone can play the sound."""
 
-    def __init__(self, run=subprocess.run, popen=subprocess.Popen):
+    def __init__(self, run=subprocess.run, popen=subprocess.Popen, clock=time.monotonic):
         self.run = run
         self.popen = popen
+        self.clock = clock
+        self.retry_at = None
+        # Set by a parec death, cleared once sound flows again, so a parec that keeps dying is retried only once.
+        self.retried = False
         self.module = None
         self.capture = None
         self.buffered = b''
@@ -64,6 +70,10 @@ class PhoneAudio:
     def start(self):
         if self.capture is not None or self.failed:
             return
+        if self.retry_at is not None:
+            if self.clock() < self.retry_at:
+                return
+            self.retry_at = None
         try:
             self.module = self.run(LOAD, capture_output=True, text=True, check=True, timeout=5).stdout.strip()
             self.capture = self.popen(CAPTURE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
@@ -85,7 +95,8 @@ class PhoneAudio:
             try:
                 self._pactl('unload-module', self.module)
             except (OSError, subprocess.SubprocessError) as ex:
-                self._fail(ex)
+                # A PipeWire restart already removed the sink, and failing here would cancel the parec retry.
+                log.warning('could not unload audio sink module %s: %s', self.module, ex)
             self.module = None
         self.buffered = b''
         self.quiet = HANGOVER
@@ -93,6 +104,8 @@ class PhoneAudio:
     def stop(self):
         self._close()
         self.failed = False
+        self.retry_at = None
+        self.retried = False
 
     def _fail(self, ex):
         """Sound is extra, so it gives up until stopped and the pad carries on."""
@@ -108,9 +121,15 @@ class PhoneAudio:
         """The PCM worth sending, as 5 or 7.5 ms chunks with their sequence numbers."""
         data = os.read(self.capture.stdout.fileno(), 65536)
         if not data:
-            self._fail(RuntimeError('parec stopped'))
+            if self.retried:
+                self._fail(RuntimeError('parec stopped again'))
+            else:
+                log.warning('parec stopped, retrying in %d s', RETRY_AFTER)
+                self.retried = True
+                self.retry_at = self.clock() + RETRY_AFTER
             self._close()
             return []
+        self.retried = False
         chunks, self.buffered = split_chunks(self.buffered + data, self.chunk)
         numbered, self.seq, self.quiet = number_chunks(chunks, self.seq, self.quiet, self.silence, self.hangover)
         return numbered

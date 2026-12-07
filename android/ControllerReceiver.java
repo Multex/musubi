@@ -23,7 +23,7 @@ public class ControllerReceiver extends BroadcastReceiver {
     private static final int ID = 2;
     private static final int MAJOR_MINOR = 0x1F00, PERIPHERAL = 0x0500, KIND = 0x3C, JOYSTICK = 0x04, GAMEPAD = 0x08;
 
-    // shortcut: lost when Android kills the process, so a later pad shows alone instead of "2 controllers"; fine until multi-pad.
+    // shortcut: lost when Android kills the process, so a later pad shows alone instead of "2 controllers"; persist connected addresses if that gets annoying.
     private static final HashMap<String, String> connected = new HashMap<>();
 
     @Override

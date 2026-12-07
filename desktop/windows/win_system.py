@@ -1,12 +1,12 @@
 """What the Linux window reads from system.py, for Windows, where Musubi leaves the firewall and autostart alone."""
-import main as win_main
+import core
 from core import PORT, load_config, save_config  # noqa: F401
 
 AUTOSTART_MISSING = 'Starting with Windows is not available in this test build yet.'
 
 
 def read_network():
-    return win_main.local_ip(), None
+    return core.local_ip(), None
 
 
 def firewall_status():
