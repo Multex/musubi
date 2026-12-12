@@ -375,16 +375,6 @@ class App(window.App):
         return 'Closing the window keeps Musubi on' if enabled else 'Closing the window stops Musubi'
 
     def setting_switch(self, title, detail, active, on_change):
-        if title == 'Start with my PC':
-            box = window.column(2)
-            box.set_hexpand(True)
-            title_label = window.text(title, 'row-title', wrap=True)
-            title_label.set_max_width_chars(24)
-            detail_label = window.text('Coming to Windows', 'caption', wrap=True)
-            detail_label.set_max_width_chars(28)
-            box.append(title_label)
-            box.append(detail_label)
-            return box
         if title == 'Keep running in the tray':
             detail = self.tray_detail(active)
         row = window.App.setting_switch(self, title, detail, active, on_change)

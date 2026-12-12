@@ -131,10 +131,11 @@ class Hub:
 
     def __init__(self, make_pad=None, make_sound=None, port=core.PORT, config_path=core.CONFIG_FILE,
                  spawn_window=spawn_window, driver_missing=driver_missing, ensure_firewall=win_main.ensure_firewall,
-                 make_tray=DEFAULT):
+                 make_tray=DEFAULT, hidden=False):
         if make_tray is DEFAULT:
             make_tray = win_tray.Tray if sys.platform == 'win32' else None
         self.make_tray = make_tray
+        self.hidden = bool(hidden)
         self.make_pad = make_pad
         self.make_sound = make_sound
         self.port = port
@@ -368,7 +369,9 @@ class Hub:
                     self.tray = None
             self.ensure_firewall()
             self.start_receiver()
-            self.show_window()
+            # Started with the PC, it waits in the tray. Without a tray there would be no way back in.
+            if not (self.hidden and self.tray is not None):
+                self.show_window()
             self.refresh()
             # After the window is up, because a driver that is slow to answer takes seconds here.
             self.sync_driver()
@@ -409,7 +412,7 @@ def main():
         return 0
     win_main.setup_log()
     try:
-        Hub().run()
+        Hub(hidden='--hidden' in sys.argv).run()
     except Exception:
         log.exception('crashed')
 

@@ -17,6 +17,7 @@ import firewall
 import main as win_main
 import pad as win_pad
 import sound as win_sound
+import win_system
 import win_tray
 from core import HELLO, HELLO_MAGIC, PACKET
 
@@ -443,6 +444,65 @@ class DriverTest(unittest.TestCase):
         vibration = (ctypes.c_ushort * 2)(0xffff, 0)
         self.assertEqual(self.xinput.XInputSetState(slot, ctypes.byref(vibration)), 0)
         self.wait_for(lambda: True if (255, 0) in self.rumbles else None)
+
+
+class AutostartTest(unittest.TestCase):
+    def fake_winreg(self, value=None, error=None):
+        """A winreg whose Run key holds `value`, or whose calls raise `error`."""
+        reg = mock.MagicMock()
+        reg.QueryValueEx.side_effect = error or (lambda key, name: (value, 1))
+        reg.DeleteValue.side_effect = error
+        reg.SetValueEx.side_effect = error
+        patcher = mock.patch.object(win_system, 'winreg', reg)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return reg
+
+    def test_the_command_quotes_a_frozen_exe_with_spaces(self):
+        with mock.patch.object(sys, 'frozen', True, create=True), \
+                mock.patch.object(sys, 'executable', r'C:\Program Files\Musubi\Musubi.exe'):
+            self.assertEqual(win_system.startup_command(), r'"C:\Program Files\Musubi\Musubi.exe" --hidden')
+
+    def test_the_command_from_source_runs_the_hub_script(self):
+        with mock.patch.object(sys, 'executable', r'C:\Python\pythonw.exe'), \
+                mock.patch.object(win_system, 'HUB_SCRIPT', Path(r'C:\My Code\hub.py')):
+            self.assertEqual(win_system.startup_command(), r'C:\Python\pythonw.exe "C:\My Code\hub.py" --hidden')
+        self.assertEqual(win_system.HUB_SCRIPT.name, 'hub.py')
+
+    def test_enabled_needs_a_command_in_the_run_key(self):
+        self.fake_winreg(value='Musubi.exe --hidden')
+        self.assertTrue(win_system.autostart_enabled())
+        for value in ('', '   ', 5):
+            self.fake_winreg(value=value)
+            self.assertFalse(win_system.autostart_enabled())
+        for error in (FileNotFoundError(2, 'missing'), OSError(5, 'denied')):
+            self.fake_winreg(error=error)
+            self.assertFalse(win_system.autostart_enabled())
+
+    def test_turning_it_on_writes_the_command(self):
+        reg = self.fake_winreg()
+        self.assertIsNone(win_system.set_autostart(True))
+        reg.CreateKeyEx.assert_called_once_with(reg.HKEY_CURRENT_USER, win_system.RUN_KEY, 0, reg.KEY_SET_VALUE)
+        key = reg.CreateKeyEx.return_value.__enter__.return_value
+        reg.SetValueEx.assert_called_once_with(key, 'Musubi', 0, reg.REG_SZ, win_system.startup_command())
+
+    def test_turning_it_off_deletes_the_value_and_a_missing_one_is_fine(self):
+        reg = self.fake_winreg()
+        self.assertIsNone(win_system.set_autostart(False))
+        key = reg.OpenKey.return_value.__enter__.return_value
+        reg.DeleteValue.assert_called_once_with(key, 'Musubi')
+        self.fake_winreg(error=FileNotFoundError(2, 'missing'))
+        self.assertIsNone(win_system.set_autostart(False))
+
+    def test_a_registry_error_comes_back_as_text(self):
+        self.fake_winreg(error=OSError(5, 'Access is denied'))
+        self.assertEqual(win_system.set_autostart(True), '[Errno 5] Access is denied')
+        self.assertEqual(win_system.set_autostart(False), '[Errno 5] Access is denied')
+
+    def test_without_the_registry_it_is_off_and_says_why(self):
+        with mock.patch.object(win_system, 'winreg', None):
+            self.assertFalse(win_system.autostart_enabled())
+            self.assertTrue(win_system.set_autostart(True))
 
 
 @unittest.skipUnless(sys.platform == 'win32', 'needs Windows')

@@ -96,15 +96,18 @@ class HubTest(unittest.TestCase):
         self.phone = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.addCleanup(self.phone.close)
 
-    def start(self, allowed=(), tray=False, tray_enabled=True):
+    def launch(self, allowed=(), tray=False, tray_enabled=True, hidden=False, make_tray=None):
         core.save_config({'phones': {ip: 'Pixel' for ip in allowed}, 'tray': tray_enabled, 'sound_enabled': True},
                          self.config)
         self.hub = hub.Hub(self.make_pad, self.make_sound, self.port, self.config, self.spawn_window,
                            lambda: self.no_driver, ensure_firewall=lambda: None,
-                           make_tray=self.make_tray if tray else None)
+                           make_tray=make_tray or (self.make_tray if tray else None), hidden=hidden)
         self.thread = threading.Thread(target=self.hub.run, daemon=True)
         self.thread.start()
         self.addCleanup(self.finish)
+
+    def start(self, *args, **kwargs):
+        self.launch(*args, **kwargs)
         self.wait_for(lambda: self.windows)
         # Sent once the port is bound, so packets from here on arrive.
         return self.next_event(lambda event: event['event'] == 'state')
@@ -339,6 +342,28 @@ class HubTest(unittest.TestCase):
         self.command(stop=True)
         self.wait_for(lambda: self.tray.status == 'Musubi: stopped')
 
+    def test_started_hidden_it_waits_in_the_tray_until_opened(self):
+        self.launch(tray=True, hidden=True)
+        # The tray text is set right after the hub decides on the window.
+        self.wait_for(lambda: self.tray and self.tray.status != 'Musubi')
+        time.sleep(0.1)
+        self.assertEqual(self.windows, [])
+        self.tray.on_open()
+        self.wait_for(lambda: self.windows)
+        self.next_event(lambda event: event['event'] == 'state')
+
+    def test_started_hidden_without_a_tray_it_still_opens_the_window(self):
+        self.start(hidden=True)
+        self.assertEqual(len(self.windows), 1)
+
+    def test_started_hidden_when_the_tray_fails_it_still_opens_the_window(self):
+        def broken_tray(on_open, on_quit):
+            raise OSError('no notification area')
+        with self.assertLogs('musubi', 'WARNING'):
+            self.start(hidden=True, make_tray=broken_tray)
+        self.assertIsNone(self.hub.tray)
+        self.assertEqual(len(self.windows), 1)
+
     def test_quit_does_not_hang_on_a_window_that_stopped_reading(self):
         self.start(tray=True)
         self.hub.send_window({'event': 'filler', 'data': 'x' * 2 ** 20})
@@ -347,6 +372,17 @@ class HubTest(unittest.TestCase):
         self.thread.join(5)
         self.assertFalse(self.thread.is_alive())
         self.assertTrue(self.window.killed)
+
+
+class MainTest(unittest.TestCase):
+    def test_main_passes_hidden_on_to_the_hub(self):
+        for argv, hidden in ((['hub.py', '--hidden'], True), (['hub.py'], False)):
+            with mock.patch.object(sys, 'argv', argv), mock.patch.object(hub, 'Hub') as hub_class, \
+                    mock.patch.object(hub.win_tray, 'wake_existing', return_value=False), \
+                    mock.patch.object(hub.win_main, 'setup_log'):
+                hub.main()
+            hub_class.assert_called_once_with(hidden=hidden)
+            hub_class.return_value.run.assert_called_once_with()
 
 
 class DriverCheckTest(unittest.TestCase):
@@ -569,13 +605,14 @@ assert app.sound_detail.get_label() == "From this PC's default output"
 assert app.sound_headphones.mode == 'on'
 assert app.sound_delay.get_label() == 'Delay ≈ 80 ms'
 
-# 4. Settings: Start with my PC has no switch; tray caption updates live; Open logs present.
+# 4. Settings: Start with my PC is a real switch; tray caption updates live; Open logs present.
 app.refresh_settings()
 settings_labels = all_labels(app.settings_panel)
 assert 'Start with my PC' in settings_labels, settings_labels
-assert 'Coming to Windows' in settings_labels, settings_labels
+assert 'Opens hidden in the tray' in settings_labels, settings_labels
+assert 'Coming to Windows' not in settings_labels, settings_labels
 assert 'Open logs' in settings_labels, settings_labels
-assert count_switches(app.settings_panel) == 2, count_switches(app.settings_panel)
+assert count_switches(app.settings_panel) == 3, count_switches(app.settings_panel)
 assert app.tray_caption.get_label() == 'Closing the window keeps Musubi on'
 app.on_tray_setting(False)
 assert app.tray_caption.get_label() == 'Closing the window stops Musubi'
