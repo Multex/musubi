@@ -89,11 +89,15 @@ class Pad:
     def __init__(self, on_rumble):
         self.lib = load()
         self.client = self.target = None
+        self.connected = self.added = self.registered = False
         self.xinput_slot = None
         for attempt in range(PLUG_TRIES):
             try:
                 self._plug(on_rumble)
                 return
+            except DriverMissing:
+                self.close()
+                raise
             except OSError:
                 self.close()
                 if attempt == PLUG_TRIES - 1:
@@ -105,8 +109,10 @@ class Pad:
         if error == BUS_NOT_FOUND:
             raise DriverMissing(f'The ViGEmBus driver is not installed. Get it from {DRIVER_PAGE}')
         self._check(error, 'connect to the driver')
+        self.connected = True
         self.target = self.lib.vigem_target_x360_alloc()
         self._check(self.lib.vigem_target_add(self.client, self.target), 'plug in the virtual pad')
+        self.added = True
 
         def on_notify(client, target, large, small, led, data):
             if led != self.xinput_slot:
@@ -118,6 +124,7 @@ class Pad:
         self.notify = NOTIFY(on_notify)
         self._check(self.lib.vigem_target_x360_register_notification(self.client, self.target, self.notify, None),
                     'listen for rumble')
+        self.registered = True
 
     def _check(self, error, action):
         if error != SUCCESS:
@@ -129,11 +136,17 @@ class Pad:
     def close(self):
         self.xinput_slot = None
         if self.target:
-            self.lib.vigem_target_x360_unregister_notification(self.target)
-            self.lib.vigem_target_remove(self.client, self.target)
+            if self.registered:
+                self.lib.vigem_target_x360_unregister_notification(self.target)
+                self.registered = False
+            if self.added:
+                self.lib.vigem_target_remove(self.client, self.target)
+                self.added = False
             self.lib.vigem_target_free(self.target)
             self.target = None
         if self.client:
-            self.lib.vigem_disconnect(self.client)
+            if self.connected:
+                self.lib.vigem_disconnect(self.client)
+                self.connected = False
             self.lib.vigem_free(self.client)
             self.client = None

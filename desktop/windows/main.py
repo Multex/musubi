@@ -199,6 +199,8 @@ class Console:
     def close(self):
         self.sound.stop()
         self.bridge.close()
+        for sock in (self.wake, self.waker):
+            sock.close()
 
 
 def read_lines(console):

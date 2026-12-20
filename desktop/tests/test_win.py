@@ -314,7 +314,17 @@ class PlugTest(unittest.TestCase):
     def test_a_plug_in_that_times_out_is_tried_again_on_a_new_connection(self):
         pad, lib = self.pad([0xE0000007, win_pad.SUCCESS])
         self.assertEqual((lib.vigem_target_add.call_count, lib.vigem_disconnect.call_count), (2, 1))
+        lib.vigem_target_remove.assert_not_called()
+        lib.vigem_target_x360_unregister_notification.assert_not_called()
         self.assertTrue(pad.target)
+
+    def test_missing_driver_does_not_retry_or_disconnect_unconnected_client(self):
+        lib = self.driver(win_pad.BUS_NOT_FOUND)
+        with self.assertRaises(win_pad.DriverMissing):
+            win_pad.Pad(lambda large, small: None)
+        lib.vigem_connect.assert_called_once()
+        lib.vigem_disconnect.assert_not_called()
+        lib.vigem_free.assert_called_once()
 
     def test_it_gives_up_after_three_tries(self):
         with self.assertRaisesRegex(OSError, 'plug in the virtual pad'):

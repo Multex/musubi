@@ -392,7 +392,11 @@ class App(window.App):
 
     def open_logs(self):
         folder = self.log_dir()
-        folder.mkdir(parents=True, exist_ok=True)
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+        except OSError as ex:
+            log.warning('could not create the log folder: %s', ex)
+            return
         try:
             os.startfile(str(folder))
         except (AttributeError, OSError):  # Only Windows has startfile.
@@ -453,7 +457,12 @@ class App(window.App):
         GLib.idle_add(self.quit)  # The hub quit or died.
 
     def on_hub_line(self, line):
-        self.on_event(json.loads(line))
+        try:
+            event = json.loads(line)
+        except ValueError:
+            return GLib.SOURCE_REMOVE
+        if isinstance(event, dict):
+            self.on_event(event)
         return GLib.SOURCE_REMOVE
 
     def send(self, command):

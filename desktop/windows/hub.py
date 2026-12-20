@@ -228,7 +228,12 @@ class Hub:
         self.send_window(self.status)
 
     def on_window_line(self, line):
-        command = json.loads(line)
+        try:
+            command = json.loads(line)
+        except ValueError:
+            return
+        if not isinstance(command, dict):
+            return
         if 'stop' in command:
             self.stop_receiver()
             self.stopped = True

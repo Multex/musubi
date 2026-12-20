@@ -187,6 +187,14 @@ class HubTest(unittest.TestCase):
         self.hello()
         self.assertEqual(self.status(lambda event: event['phone'])['phone']['ip'], '127.0.0.1')
 
+    def test_corrupt_window_lines_are_skipped(self):
+        self.start()
+        self.window.commands.write(b'not-json\n123\n')
+        self.window.commands.flush()
+        self.command(sound=False)
+        self.status(lambda event: event['sound_enabled'] is False)
+        self.assertTrue(self.thread.is_alive())
+
     def test_input_flows_only_while_watching(self):
         self.start(['127.0.0.1'])
         self.hello()

@@ -88,7 +88,11 @@ class PhoneAudio:
             log.info('phone audio stopped')
         if self.capture is not None:
             self.capture.terminate()
-            self.capture.wait()
+            try:
+                self.capture.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                self.capture.kill()
+                self.capture.wait()
             self.capture.stdout.close()
             self.capture = None
         if self.module:
