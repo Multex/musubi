@@ -262,6 +262,27 @@ class BridgeTest(unittest.TestCase):
         self.assertEqual(got, [(0x0102, b'\x07' * 480)])
         self.assertEqual((self.pads, inputs, bridge.pad), ([], [], None))
 
+    def test_an_earbud_tap_acts_once_and_only_from_the_active_phone(self):
+        got = []
+        bridge = Bridge(self.sock, [self.PHONE[0], self.OTHER[0]], self.on_status, make_pad=self.make_pad,
+                        clock=lambda: self.now, on_media=got.append)
+        first, second = b'PBMK\x00\x00\x00\x01\x01', b'PBMK\x00\x00\x00\x02\x02'
+        bridge.on_datagram(first, self.PHONE)
+        self.assertEqual((got, bridge.active), ([], None))
+        bridge.on_datagram(hello(), self.PHONE)
+        # A late copy of the first tap after the second one is still the first tap.
+        for data in (first, first, second, first, second):
+            bridge.on_datagram(data, self.PHONE)
+        self.assertEqual(got, [core.PLAY_PAUSE, core.NEXT])
+        bridge.on_datagram(b'PBMK\x00\x00\x00\x03\x01', self.OTHER)
+        for data in (b'PBMK', b'PBMK\x00\x00\x00\x03', b'PBMK\x00\x00\x00\x04\x00', b'PBMK\x00\x00\x00\x05\x09',
+                     b'PBMK\x00\x00\x00\x06\x01\x00'):
+            bridge.on_datagram(data, self.PHONE)
+        self.assertEqual((got, bridge.active), ([core.PLAY_PAUSE, core.NEXT], self.PHONE[0]))
+        # A platform without media keys ignores taps.
+        self.bridge.on_datagram(hello(), self.PHONE)
+        self.bridge.on_datagram(first, self.PHONE)
+
     def test_the_mic_switch_message_is_magic_and_one_byte(self):
         self.assertEqual([musubi.mic_set_message(state) for state in (0, 1, 2)],
                          [b'PBMS\x00', b'PBMS\x01', b'PBMS\x02'])
@@ -1185,6 +1206,18 @@ class LogTest(unittest.TestCase):
                 device._fail(OSError('boom'))
                 device._fail(OSError('again'))
             self.assertEqual(logs.output, [f'WARNING:musubi:{message}: boom'])
+
+
+class MediaKeysTest(unittest.TestCase):
+    def test_each_key_is_pressed_and_released(self):
+        keys = musubi.MediaKeys.__new__(musubi.MediaKeys)
+        sent = []
+        with mock.patch.object(musubi.MediaKeys, 'write', lambda _, *event: sent.append(event)), \
+                mock.patch.object(musubi.MediaKeys, 'syn', lambda _: sent.append('syn')):
+            for key in (core.PLAY_PAUSE, core.NEXT, core.PREVIOUS):
+                keys.press(key)
+        self.assertEqual(sent, [step for code in (e.KEY_PLAYPAUSE, e.KEY_NEXTSONG, e.KEY_PREVIOUSSONG)
+                                for step in ((e.EV_KEY, code, 1), 'syn', (e.EV_KEY, code, 0), 'syn')])
 
 
 class ServiceTest(unittest.TestCase):

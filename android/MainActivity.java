@@ -34,6 +34,8 @@ import android.media.AudioTimestamp;
 import android.media.AudioTrack;
 import android.media.audiofx.AutomaticGainControl;
 import android.media.MediaRecorder;
+import android.media.session.MediaSession;
+import android.media.session.PlaybackState;
 import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.Build;
@@ -170,6 +172,9 @@ public class MainActivity extends Activity {
     // Magic, then 0 = mic off, 1 = on, 2 = on and muted, matching MIC_SET in core.py.
     private static final byte[] MIC_CMD_MAGIC = {'P', 'B', 'M', 'S'};
     private static final byte[] NAME_MAGIC = {'P', 'B', 'N', 'M'};
+    // Magic, a 32-bit tap id, then one of these keys, matching MEDIA in core.py.
+    private static final byte[] MEDIA_MAGIC = {'P', 'B', 'M', 'K'};
+    private static final int PLAY_PAUSE = 1, NEXT = 2, PREVIOUS = 3;
     private static final String USB_PC_NAME = "PC on USB";
     // UsbManager.ACTION_USB_STATE, hidden from the SDK.
     private static final String USB_STATE = "android.hardware.usb.action.USB_STATE";
@@ -243,6 +248,10 @@ public class MainActivity extends Activity {
     // The connected earbuds or wired headphones, or null. UI thread only.
     private String earbuds;
     private boolean earbudsWired;
+    // Active only while PC sound may play here, so the earbuds control the phone's own music the rest of the time.
+    private MediaSession mediaSession;
+    // UI thread only.
+    private boolean soundWasArriving;
     private long quietUntil;
     // What the AudioTrack queues ahead of the speaker, on top of the jitter buffer. Player thread only.
     private AudioBuffer.Track trackSize;
@@ -459,6 +468,7 @@ public class MainActivity extends Activity {
         // USB_STATE is sticky, so this also returns the state right now.
         Intent usbState = registerReceiver(usbStateReceiver, new IntentFilter(USB_STATE));
         cableIn = usbState != null && usbState.getBooleanExtra("connected", false);
+        createMediaSession();
         refreshOutput();
         loadPcs();
         applySelectedPc();
@@ -578,6 +588,7 @@ public class MainActivity extends Activity {
         unregisterReceiver(noisyReceiver);
         unregisterReceiver(usbStateReceiver);
         stopAll();
+        mediaSession.release();
         closeAccessory();
     }
 
@@ -589,6 +600,7 @@ public class MainActivity extends Activity {
         running = false;
         sender.interrupt();
         wifiLock.release();
+        mediaSession.setActive(false);
         stopPlayer();
     }
 
@@ -1808,6 +1820,66 @@ public class MainActivity extends Activity {
             muted = mute;
         }
         if (stop) stopPlayer();
+        boolean takeTaps = running && !mute && pcState() != LOST;
+        if (mediaSession.isActive() != takeTaps) mediaSession.setActive(takeTaps);
+        // Only a change counts: a game may keep making sound after a tap paused the music.
+        boolean arriving = soundArriving();
+        if (arriving != soundWasArriving) {
+            soundWasArriving = arriving;
+            tellEarbuds(arriving);
+        }
+    }
+
+    /** Earbud taps arrive as media keys. Which tap sends which key is up to the earbuds. */
+    private void createMediaSession() {
+        mediaSession = new MediaSession(this, "musubi");
+        mediaSession.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
+        mediaSession.setCallback(new MediaSession.Callback() {
+            @Override public void onPlay() { playPause(true); }
+            @Override public void onPause() { playPause(false); }
+            @Override public void onSkipToNext() { sendMediaKey(NEXT, "next"); }
+            @Override public void onSkipToPrevious() { sendMediaKey(PREVIOUS, "previous"); }
+        });
+        tellEarbuds(false);
+    }
+
+    /** The phone can't see the PC's players, so both keys are one toggle there. */
+    private void playPause(boolean play) {
+        tellEarbuds(play);
+        sendMediaKey(PLAY_PAUSE, play ? "play" : "pause");
+    }
+
+    /** Earbuds skip every other tap when this doesn't change after one. */
+    private void tellEarbuds(boolean playing) {
+        mediaSession.setPlaybackState(new PlaybackState.Builder()
+            .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE
+                | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS)
+            .setState(playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED,
+                PlaybackState.PLAYBACK_POSITION_UNKNOWN, playing ? 1 : 0).build());
+    }
+
+    private void sendMediaKey(int key, String name) {
+        log.add("earbuds: " + name);
+        byte[] message = ByteBuffer.allocate(MEDIA_MAGIC.length + 5).put(MEDIA_MAGIC)
+            .putInt((int) SystemClock.elapsedRealtime()).put((byte) key).array();
+        new Thread(() -> {
+            // Wi-Fi may lose one, and the PC acts once per tap id.
+            for (int i = 0; i < 3; i++) {
+                FileOutputStream usb = usbOut;
+                InetAddress address;
+                synchronized (lock) {
+                    address = target;
+                }
+                DatagramSocket udp = socket;
+                try {
+                    if (usb != null) sendUsb(usb, message);
+                    else if (address != null && udp != null) udp.send(new DatagramPacket(message, message.length, address, PORT));
+                } catch (IOException ignored) {
+                    // The next copy tries again.
+                }
+                SystemClock.sleep(40);
+            }
+        }, "musubi-media").start();
     }
 
     private void setSound(boolean on) {

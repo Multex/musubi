@@ -6,6 +6,7 @@ import struct
 import sys
 import time
 from array import array
+from collections import deque
 from pathlib import Path
 
 VERSION = '0.11.0-win-beta.2' if sys.platform == 'win32' else '0.11.0'
@@ -38,6 +39,10 @@ FEATURE_RUMBLE = 2
 FEATURE_STABLE = 4
 # Phone to PC: magic, 16-bit sequence number, then 5 ms of mono 48 kHz s16le PCM (480 bytes).
 MIC_MAGIC = b'PBMC'
+# Phone to PC: magic, a 32-bit tap id, then the media key an earbud tap asked for. Sent three times, since Wi-Fi may lose one.
+MEDIA = struct.Struct('!4sIB')
+MEDIA_MAGIC = b'PBMK'
+PLAY_PAUSE, NEXT, PREVIOUS = 1, 2, 3
 # PC to phone: magic, sequence number, then PCM.
 AUDIO = struct.Struct('!4sH')
 AUDIO_MAGIC = b'PBAU'
@@ -241,7 +246,7 @@ class Bridge:
     """
 
     def __init__(self, sock, allowed, on_status, on_input=None, on_rumble=None, make_pad=None, clock=time.monotonic,
-                 send_usb=None, on_mic=None):
+                 send_usb=None, on_mic=None, on_media=None):
         self.sock = sock
         self.send_usb = send_usb
         self.allowed = set(allowed)
@@ -249,6 +254,8 @@ class Bridge:
         self.on_input = on_input
         self.on_rumble = on_rumble
         self.on_mic = on_mic
+        self.on_media = on_media
+        self.taps = deque(maxlen=8)
         self.make_pad = make_pad
         self.clock = clock
         self.slots = [_PadSlot(i) for i in range(MAX_PLAYERS)]
@@ -374,11 +381,23 @@ class Bridge:
             self.pending_seen[ip] = self.clock()
             self.on_status()
 
+    def _on_tap(self, ip, data):
+        if ip != self.active or len(data) != MEDIA.size or not self.on_media:
+            return
+        _, tap, key = MEDIA.unpack(data)
+        if tap in self.taps or key not in (PLAY_PAUSE, NEXT, PREVIOUS):
+            return
+        self.taps.append(tap)
+        self.on_media(key)
+
     def on_datagram(self, data, addr):
         ip = addr[0]
         # Plugging in a cable is consent enough.
         if ip != USB and ip not in self.allowed:
             self._note_unknown(ip, data)
+            return
+        if data.startswith(MEDIA_MAGIC):
+            self._on_tap(ip, data)
             return
         # Junk from an allowed IP (a TV's stray packet) must not make it the active phone.
         if (decode_hello(data) is None and len(data) != PING_SIZE and decode_input(data) is None

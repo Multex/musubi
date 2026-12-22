@@ -85,6 +85,22 @@ def make_pad(slot=0, name=None):
     return pad
 
 
+class MediaKeys(UInput):
+    """A keyboard with only the media keys, so an earbud tap does what those keys do on this desktop."""
+    CODES = {core.PLAY_PAUSE: e.KEY_PLAYPAUSE, core.NEXT: e.KEY_NEXTSONG, core.PREVIOUS: e.KEY_PREVIOUSSONG}
+
+    def __init__(self):
+        super().__init__({e.EV_KEY: list(self.CODES.values())}, name='Musubi media keys')
+
+    def _find_device(self, *_):
+        """evdev opens the new device for reading, which waits 2 s and fails for users outside the input group."""
+
+    def press(self, key):
+        for value in (1, 0):
+            self.write(e.EV_KEY, self.CODES[key], value)
+            self.syn()
+
+
 class _FfState:
     """Force feedback state for one uinput pad."""
 
@@ -281,9 +297,17 @@ def run_service():
         if watching[0] and pcm and not len(pcm) % 2:
             mic_level.add(pcm)
 
+    def on_media(key):
+        log.info('earbuds: %s', {core.PLAY_PAUSE: 'play/pause', core.NEXT: 'next', core.PREVIOUS: 'previous'}[key])
+        if media:
+            media.press(key)
+
+    # None until a phone plays PC sound, False if the keyboard can't be made.
+    media = None
     mic = audio.PhoneMic()
     mic_level = audio.Levels(channels=1)
-    bridge = Bridge(sock, [], send_status, on_input, on_rumble, send_usb=link.send if link else None, on_mic=on_mic)
+    bridge = Bridge(sock, [], send_status, on_input, on_rumble, send_usb=link.send if link else None, on_mic=on_mic,
+                    on_media=on_media)
     sound = audio.PhoneAudio()
     sound.remove_stale()
     mic.remove_stale()
@@ -367,6 +391,13 @@ def run_service():
             bridge.on_tick()
             mic_wanted[0] = sync_mic(mic, bridge.hello, mic_wanted[0])
             sync_sound(sound, sound_enabled[0] and bridge.wants_audio())
+            # Before the first tap, since the desktop needs a moment to notice a new keyboard.
+            if media is None and bridge.wants_audio():
+                try:
+                    media = MediaKeys()
+                except (OSError, UInputError) as ex:
+                    log.error('media keys failed, earbud taps will do nothing: %s', ex)
+                    media = False
             sound.set_stable(bool((bridge.hello or {}).get('stable')))
             now = time.monotonic()
             if watching[0]:
@@ -392,6 +423,8 @@ def run_service():
     finally:
         mic.stop()
         sound.stop()
+        if media:
+            media.close()
         bridge.close()
         log.info('receiver stopped')
 
