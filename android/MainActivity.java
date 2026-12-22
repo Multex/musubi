@@ -305,6 +305,9 @@ public class MainActivity extends Activity {
     /** Read by ControllerReceiver, which skips its notification while Musubi is on screen. */
     static volatile boolean onScreen;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    // One per process, because the crash handler outlives this activity.
+    private static PhoneLog log;
+    private final String[] logged = new String[4];
 
     // Update checks: only touched on the main thread.
     private boolean updateChecking, updateStatusError;
@@ -389,6 +392,7 @@ public class MainActivity extends Activity {
     private final Runnable watchPc = new Runnable() {
         @Override
         public void run() {
+            logChanges();
             if (pcState() == LOST) {
                 stopAll();
             } else {
@@ -431,6 +435,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        startLog();
         WifiManager wifi = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
         // Without this, Wi-Fi power saving batches packets and adds tens of milliseconds.
         wifiLock = wifi.createWifiLock(
@@ -462,9 +467,57 @@ public class MainActivity extends Activity {
         startUpdateChecks();
     }
 
+    private void startLog() {
+        if (log == null) {
+            File dir = getExternalFilesDir(null);
+            log = new PhoneLog(dir != null ? dir : getFilesDir());
+            Thread.UncaughtExceptionHandler system = Thread.getDefaultUncaughtExceptionHandler();
+            Thread.setDefaultUncaughtExceptionHandler((thread, crash) -> {
+                log.add("crashed on " + thread.getName() + "\n" + Log.getStackTraceString(crash));
+                system.uncaughtException(thread, crash);
+            });
+        }
+        log.add("Musubi " + versionName() + (BuildConfig.PLAY_STORE ? " (Play)" : "") + " started, Android "
+            + Build.VERSION.RELEASE + ", " + Build.MODEL);
+    }
+
+    /** Runs with every tick, on screen and in the background, and writes only what changed since the last one. */
+    private void logChanges() {
+        Pc pc = currentPc();
+        int state = pcState();
+        String error = networkError;
+        logChange(0, pc == null ? "PC: none saved" : "PC: " + (pc == usbPc ? "USB cable" : "Wi-Fi " + pc.ip) + ", "
+            + (state == RESPONDING ? "connected" : state == CONNECTING ? "connecting" : "no answer" + (error != null ? ", " + error : "")));
+
+        StringBuilder pads = new StringBuilder();
+        for (PadSlot slot : slots) {
+            if (slot.connected()) pads.append(pads.length() > 0 ? ", " : "").append(slot.index + 1).append(' ').append(slot.deviceName);
+        }
+        logChange(1, "controllers: " + (pads.length() > 0 ? pads : "none"));
+
+        boolean open, broken;
+        synchronized (audioLock) {
+            open = player != null;
+            broken = audioBroken;
+        }
+        String output = useSpeaker() ? "phone speaker" : earbuds != null ? earbuds : "no earbuds";
+        logChange(2, "PC sound: " + (!soundOn ? "off" : (broken ? "can't play" : open ? "playing" : "on, nothing playing") + ", " + output));
+
+        int mic = micState();
+        logChange(3, "mic: " + (micError != null ? micError : mic == MIC_LIVE ? "live" : mic == MIC_MUTED ? "muted"
+            : mic == MIC_PAUSED ? "paused, the speaker is on" : micOn ? "not allowed by Android" : "off"));
+    }
+
+    private void logChange(int topic, String line) {
+        if (line.equals(logged[topic])) return;
+        logged[topic] = line;
+        log.add(line);
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
+        log.add("on screen");
         onScreen = true;
         ControllerReceiver.cancel(this);
         // Notifications or the mic may have been allowed in Android's settings meanwhile.
@@ -530,6 +583,7 @@ public class MainActivity extends Activity {
 
     private void stopAll() {
         if (!running) return;
+        log.add("stopped");
         leaveBackground();
         updateMic();
         running = false;
@@ -550,6 +604,7 @@ public class MainActivity extends Activity {
     }
 
     private void enterBackground() {
+        log.add("in the background");
         backgrounded = true;
         KeepAliveService.onStop = () -> {
             stopAll();
@@ -586,7 +641,10 @@ public class MainActivity extends Activity {
         UsbAccessory accessory = accessories[0];
         if (!"Musubi".equals(accessory.getManufacturer()) || !usbManager.hasPermission(accessory)) return;
         ParcelFileDescriptor file = usbManager.openAccessory(accessory);
-        if (file == null) return;
+        if (file == null) {
+            log.add("USB cable: Android didn't open it");
+            return;
+        }
         usbFile = file;
         usbOut = new FileOutputStream(file.getFileDescriptor());
         FileInputStream in = new FileInputStream(file.getFileDescriptor());
@@ -1711,6 +1769,7 @@ public class MainActivity extends Activity {
         refreshOutput();
         // Picks up the cable or a PC coming and going.
         updateMic();
+        logChanges();
         if (micView != null && micThread != null) micView.start();
         if (state != shownPcState) {
             shownPcState = state;
@@ -3174,6 +3233,8 @@ public class MainActivity extends Activity {
         aboutSection.addView(sectionHeading("About", false, ICON_INFO, null));
         aboutSection.addView(link("PC setup guide", REPO + "#setup"));
         aboutSection.addView(link("Source code", REPO));
+        aboutSection.addView(link("Share log", this::shareLog));
+        aboutSection.addView(settingsNote("A text file with connections, errors, and the names of your devices. Nothing is sent until you pick an app."));
         aboutSection.addView(updateRow());
         if (updateStatus != null) {
             TextView status = settingsNote(updateStatus);
@@ -3815,8 +3876,24 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void shareLog() {
+        File dir = getExternalFilesDir(null);
+        try {
+            log.copyTo(LogProvider.file(this), new File(dir, "audio-stats.old.txt"), new File(dir, "audio-stats.txt"));
+        } catch (IOException ex) {
+            Toast.makeText(this, "Couldn't prepare the log: " + ex.getMessage(), Toast.LENGTH_LONG).show();
+            return;
+        }
+        startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(Intent.EXTRA_STREAM, LogProvider.LOG).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share log"));
+    }
+
     private View link(String label, String url) {
-        LinearLayout row = clickableRow(() -> openUrl(url), label);
+        return link(label, () -> openUrl(url));
+    }
+
+    private View link(String label, Runnable action) {
+        LinearLayout row = clickableRow(action, label);
         row.setMinimumHeight(dp(44));
         TextView view = text(label, 15, TEXT);
         view.setPaintFlags(view.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);

@@ -29,6 +29,9 @@
                 android:resource="@xml/accessory_filter" />
         </activity>
         <service android:name=".KeepAliveService" android:exported="false" />
+        <!-- Share log grants the picked app access to its one file. -->
+        <provider android:name=".LogProvider" android:authorities="io.github.multex.musubi.log"
+            android:exported="false" android:grantUriPermissions="true" />
         <!-- ACL_CONNECTED is exempt from Android 8's limits on manifest receivers. -->
         <receiver android:name=".ControllerReceiver" android:exported="true">
             <intent-filter>

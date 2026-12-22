@@ -27,12 +27,13 @@ else
     rm -rf build
     mkdir -p build/classes build/test build/gen/io/github/multex/musubi
 fi
-javac -d build/test ButtonMap.java AudioBuffer.java Deadzone.java PlayerSlots.java Updater.java test/ButtonMapTest.java test/AudioBufferTest.java test/DeadzoneTest.java test/PlayerSlotsTest.java test/UpdaterTest.java
+javac -d build/test ButtonMap.java AudioBuffer.java Deadzone.java PlayerSlots.java Updater.java PhoneLog.java test/ButtonMapTest.java test/AudioBufferTest.java test/DeadzoneTest.java test/PlayerSlotsTest.java test/UpdaterTest.java test/PhoneLogTest.java
 java -ea -cp build/test io.github.multex.musubi.ButtonMapTest
 java -ea -cp build/test io.github.multex.musubi.AudioBufferTest
 java -ea -cp build/test io.github.multex.musubi.DeadzoneTest
 java -ea -cp build/test io.github.multex.musubi.PlayerSlotsTest
 java -ea -cp build/test io.github.multex.musubi.UpdaterTest
+java -ea -cp build/test io.github.multex.musubi.PhoneLogTest
 [ "$TEST_ONLY" = true ] && exit 0
 
 SDK=${ANDROID_HOME:-$HOME/Android/Sdk}
