@@ -1,26 +1,22 @@
 {
   "android": {
-    "version": "0.11.0",
-    "url": "https://github.com/Multex/musubi/releases/tag/v0.11.0"
+    "version": "0.12.0",
+    "url": "https://github.com/Multex/musubi/releases/tag/v0.12.0"
   },
   "play": {
-    "version": "0.11.0"
+    "version": "0.12.0"
   },
   "linux": {
-    "version": "0.11.0",
-    "url": "https://github.com/Multex/musubi/releases/tag/v0.11.0"
+    "version": "0.12.0",
+    "url": "https://github.com/Multex/musubi/releases/tag/v0.12.0"
   },
   "windows": {
-    "version": "0.11.0-win-beta.2",
-    "url": "https://github.com/Multex/musubi/releases/tag/v0.11.0-win-beta.2",
-    "notes": [
-      "Start with my PC now works on Windows: turn it on in Settings.",
-      "Musubi starts hidden in the tray when it opens with your PC."
-    ]
+    "version": "0.12.0-win-beta.1",
+    "url": "https://github.com/Multex/musubi/releases/tag/v0.12.0-win-beta.1"
   },
   "notes": [
-    "Check for updates anytime in Settings.",
-    "Get a one-time popup when a new version is out, or turn off automatic checks in Settings.",
-    "See a summary of what changed after updating."
+    "Your earbuds' play/pause, next and previous buttons can now control your PC while its sound plays on your phone.",
+    "This needs Musubi 0.12.0 on both the phone and the PC.",
+    "The phone app has a Share log button in Settings, for when something goes wrong."
   ]
 }

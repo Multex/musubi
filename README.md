@@ -28,7 +28,7 @@ Pair up to four Bluetooth gamepads with an Android phone, and your PC gets a vir
   <img src="docs/assets/headphones.png" alt="Musubi Headphones screen on Android with amber level meters and wave showing sound arriving over Wi-Fi." width="250">
 </p>
 
-**Early stage.** It has run on two Arch-based PCs, Windows 10 and Windows 11, and four Android phones, including an LG K40S, a Samsung A12 and a Motorola Edge 60 Fusion. I've played Persona 5 Royal with it on one Linux PC using a BSP G6 pad. On the second Linux PC I only checked the controller on a gamepad tester page. Please open an issue if something fails on your setup.
+**Early stage.** It has run on two Arch-based PCs, Windows 10 and Windows 11, and four Android phones, including an LG K40S, a Samsung A12 and a Motorola Edge 60 Fusion. I've played Persona 5 Royal with it on one Linux PC using a BSP G6 pad. On the second Linux PC I only checked the controller on a gamepad tester page. Please open an issue if something fails on your setup, and attach the logs: **Settings > Share log** on the phone and **Settings > Open logs** on the PC.
 
 ## Why "Musubi"?
 
@@ -47,6 +47,7 @@ That's what this app does. Your Bluetooth devices and your PC can't reach each o
 | --- | --- | --- |
 | Controllers + vibration (up to 4) | Yes | Yes, tested with 1 so far (needs ViGEmBus) |
 | PC sound on phone | Yes | Yes (default output, 48000 Hz) |
+| Earbud buttons control the PC | Yes | Yes, still early |
 | Phone mic to PC | Yes | Planned |
 | USB cable | Experimental | Planned |
 | Start with my PC | Yes | Yes |
@@ -86,7 +87,7 @@ Open **Musubi** from your launcher. It shows the address to type on your phone. 
 Built from [`desktop/windows`](desktop/windows) and tested on Windows 10 and Windows 11.
 
 1. Install the [ViGEmBus driver (v1.22.0)](https://github.com/nefarius/ViGEmBus/releases/tag/v1.22.0) so Windows can create virtual Xbox 360 pads. PC sound works without it, and Musubi will tell you if the driver is missing.
-2. Download `Musubi-windows-beta.zip` from the [Windows beta release](https://github.com/Multex/musubi/releases/tag/v0.11.0-win-beta.2) and extract the whole folder. Don't run `Musubi.exe` from inside the zip.
+2. Download `Musubi-windows-beta.zip` from the [Windows beta release](https://github.com/Multex/musubi/releases/tag/v0.12.0-win-beta.1) and extract the whole folder. Don't run `Musubi.exe` from inside the zip.
 3. Open `Musubi.exe`. Because the build isn't signed, Windows SmartScreen will show a warning; click **More info** and then **Run anyway**.
 4. On the first run, accept the Windows prompt to add a firewall rule for UDP port 9999. If you use a third-party firewall, allow UDP port 9999 yourself.
 
@@ -96,7 +97,7 @@ Built from [`desktop/windows`](desktop/windows) and tested on Windows 10 and Win
 
 ### Phone
 
-1. Download `musubi.apk` from [Releases](https://github.com/Multex/musubi/releases/latest) on the phone and install it. Android will ask you to allow installs from that source; you can turn that back off afterwards.
+1. Download `musubi.apk` from [Releases](https://github.com/Multex/musubi/releases/latest) on the phone and install it. Android will ask you to allow installs from that source; you can turn that back off afterwards. The first time, Google Play Protect may say **Unsafe app blocked**, because Musubi is built for an older Android version. Tap **More details**, then **Install anyway**.
 2. Open Musubi, type the address shown on the PC into **PC IP address**, and tap **Save PC**.
 3. On the PC, click **Allow** when Musubi asks about the phone. The phone's Home screen then shows the PC with its ping in milliseconds. You can save more than one PC and switch between them from the Home screen.
 4. Pair your Bluetooth controller (or up to four) in the phone's Bluetooth settings. If a pad was plugged into the PC, unplug it first so it doesn't stay in USB mode.
@@ -150,6 +151,8 @@ Musubi can play your PC's sound on the earbuds paired with your phone. It's off 
 3. Choose where it plays: **Headphones** (your earbuds, or wired headphones) or **Phone speaker**. With Headphones picked and no earbuds connected, nothing plays.
 
 It works over Wi-Fi and the USB cable, and keeps playing when you switch between them. If you leave the app or lock the screen, the sound keeps going, with a notification that has a **Stop** button.
+
+**Earbud buttons:** while PC sound is on, play/pause, next and previous on your earbuds control what's playing on the PC, like the media keys on a keyboard. Which tap does what is up to your earbuds. If you play something on the phone, the buttons control the phone until the PC's sound stops and starts again. To always keep them for the phone, turn off **Earbud buttons control the PC** in the phone's **Settings**. On Windows they don't work while a program running as administrator is in front.
 
 **Delay:** Musubi's own part is about 70 ms. Bluetooth earbuds add their own delay on top, often 100 to 250 ms. If your earbuds have a game or low-latency mode, turn it on: on mine it cut the total from about 330 ms to about 150 ms.
 
@@ -223,6 +226,8 @@ When the phone announces that **Play PC sound** is on, the PC loads a virtual `M
 
 When a game sends force feedback to a virtual pad, the PC sends a `PBRM` message with the strong and weak motor levels and the duration (`!4sHHH`, plus the slot byte for players 2 to 4), and the phone drives that pad's motors (both motors on Android 12 and newer, one on older versions).
 
+When you tap your earbuds, Android hands the app a media key, and the app sends the PC a `PBMK` message with a tap ID and the key (`!4sIB`). It goes out three times, 40 ms apart, in case one gets lost, and the PC acts on each tap ID once.
+
 Over a USB cable the phone uses Android Open Accessory instead of Wi-Fi. The PC asks the phone to switch modes (`desktop/linux/cable.py`), and then the same packets travel over USB, each one starting with its length in 2 bytes.
 
 The desktop app runs the receiver as a separate process, so drawing the window can't delay the pad.
@@ -239,7 +244,7 @@ The virtual pad uses the same IDs and layout as the kernel's `xpad` driver, so g
 
 The result is `android/build/musubi.apk`. The first build creates `android/debug.keystore`, which stays out of git. Keep that file: Android refuses updates signed with a different key.
 
-`build.sh` also runs the Android unit tests (button map, audio buffer, deadzone and player slots). Run the PC tests with:
+`build.sh` also runs the Android unit tests (button map, audio buffer, deadzone, player slots, update checks and the phone log). Run the PC tests with:
 
 ```sh
 python3 -m unittest discover -s desktop/tests
