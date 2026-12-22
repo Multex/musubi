@@ -311,7 +311,8 @@ class Bridge:
             self._note_unknown(ip, data)
             return
         # Junk from an allowed IP (a TV's stray packet) must not make it the active phone.
-        if decode_hello(data) is None and len(data) != PING_SIZE and decode_input(data) is None and not data.startswith(MIC_MAGIC):
+        if (decode_hello(data) is None and len(data) != PING_SIZE and decode_input(data) is None
+                and not (data.startswith(MIC_MAGIC) and len(data) >= 6)):
             return
         now = self.clock()
         if self.active != ip:

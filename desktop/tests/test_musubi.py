@@ -1143,6 +1143,19 @@ class PhoneAudioTest(unittest.TestCase):
         self.sound.start()
         self.assertIs(self.sound.capture, self.capture)
 
+    def test_stuck_capture_is_killed_after_wait_timeout(self):
+        self.sound.start()
+        self.capture.wait.side_effect = [subprocess.TimeoutExpired('parec', 2), 0]
+        self.sound.stop()
+        self.capture.terminate.assert_called_once()
+        self.capture.kill.assert_called_once()
+        self.assertEqual(self.capture.wait.call_count, 2)
+
+    def test_truncated_mic_packet_does_not_activate_phone(self):
+        bridge = musubi.Bridge(mock.Mock(), ['192.168.1.20'], lambda: None, make_pad=mock.Mock())
+        bridge.on_datagram(b'PBMC\x00', ('192.168.1.20', 5000))
+        self.assertIsNone(bridge.active)
+
 
 class LogTest(unittest.TestCase):
     def payload(self, rtt=9, delay=40, mic=1):
