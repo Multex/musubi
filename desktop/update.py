@@ -29,9 +29,9 @@ MAX_RESPONSE_BYTES = 64 * 1024
 # Only http on this machine is allowed, so a test feed can't be a remote downgrade attack.
 LOCAL_FEED_HOSTS = ('127.0.0.1', 'localhost', '::1')
 WHATS_NEW = (
-    'Check for updates anytime in Settings.',
-    'Get a one-time popup when a new version is out, or turn off automatic checks in Settings.',
-    'See a summary of what changed after updating.',
+    "Your earbuds' play/pause, next and previous buttons now control your PC while its sound plays on the phone.",
+    'This needs Musubi 0.12.0 on the phone too.',
+    'Fixed Musubi sometimes not cleaning up when it closes.',
 )
 
 

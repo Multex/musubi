@@ -84,17 +84,10 @@ final class Updater {
         }
     }
 
-    static List<String> whatsNewNotes(boolean playStore) {
-        if (playStore) {
-            return Collections.unmodifiableList(Arrays.asList(
-                "Check for updates anytime in Settings.",
-                "See a summary of what changed after updating."));
-        }
-        return Collections.unmodifiableList(Arrays.asList(
-            "Check for updates anytime in Settings.",
-            "Get a one-time popup when a new version is out, or turn off automatic checks in Settings.",
-            "See a summary of what changed after updating."));
-    }
+    static final List<String> WHATS_NEW = Collections.unmodifiableList(Arrays.asList(
+        "Your earbuds' play/pause, next and previous buttons now control your PC while its sound plays here. You can turn this off in Settings.",
+        "This needs Musubi 0.12.0 on your PC too.",
+        "If something goes wrong, tap Share log in Settings and attach the file to your report."));
 
     static String channel(boolean playStore) {
         return playStore ? "play" : "android";

@@ -380,29 +380,19 @@ public class UpdaterTest {
         check(Updater.shouldNotify(false, r12, "0.11.0", autoOn), "autoCheck=true allows auto popup");
         check(!Updater.shouldNotify(true, r12, "0.11.0", autoOn), "Play suppresses auto popup even when autoCheck=true");
 
-        List<String> notes = Updater.whatsNewNotes(false);
-        List<String> playNotes = Updater.whatsNewNotes(true);
-        check(notes.size() == 3 && playNotes.size() == 2, "note counts");
-        check(notes.get(0).equals("Check for updates anytime in Settings.")
-            && notes.get(1).equals("Get a one-time popup when a new version is out, or turn off automatic checks in Settings.")
-            && notes.get(2).equals("See a summary of what changed after updating."), "github notes");
-        check(playNotes.equals(Arrays.asList("Check for updates anytime in Settings.", "See a summary of what changed after updating.")),
-            "play notes have no popup line");
+        List<String> notes = Updater.WHATS_NEW;
         for (String line : notes) check(line.indexOf('\u2014') < 0, "no em dash");
         throwsA(UnsupportedOperationException.class, () -> notes.add("x"), "notes are read-only");
 
-        for (boolean play : new boolean[] {false, true}) {
-            List<String> shown = Updater.whatsNewNotes(play);
-            check(!Updater.pendingWhatsNew("0.11.0", fresh, false, shown), "new install shows nothing");
-            check(Updater.pendingWhatsNew("0.11.0", fresh, true, shown), "existing install without a seen version");
-            check(Updater.pendingWhatsNew("0.11.0", new Updater.State(0, null, "0.10.2"), false, shown), "upgrade shows");
-            check(!Updater.pendingWhatsNew("0.11.0", new Updater.State(0, null, "0.11.0"), true, shown), "same version again");
-            check(!Updater.pendingWhatsNew("0.10.2", new Updater.State(0, null, "0.11.0"), true, shown), "downgrade shows nothing");
-            check(!Updater.pendingWhatsNew("0.11.0", fresh, true, Collections.<String>emptyList()), "no notes, no card");
-            check(!Updater.pendingWhatsNew("junk", fresh, true, shown), "unparseable current version");
-            check(!Updater.pendingWhatsNew("", fresh, true, shown), "empty current version");
-            check(!Updater.pendingWhatsNew("0.11.0", new Updater.State(0, null, "junk"), true, shown), "unparseable seen version");
-        }
+        check(!Updater.pendingWhatsNew("0.11.0", fresh, false, notes), "new install shows nothing");
+        check(Updater.pendingWhatsNew("0.11.0", fresh, true, notes), "existing install without a seen version");
+        check(Updater.pendingWhatsNew("0.11.0", new Updater.State(0, null, "0.10.2"), false, notes), "upgrade shows");
+        check(!Updater.pendingWhatsNew("0.11.0", new Updater.State(0, null, "0.11.0"), true, notes), "same version again");
+        check(!Updater.pendingWhatsNew("0.10.2", new Updater.State(0, null, "0.11.0"), true, notes), "downgrade shows nothing");
+        check(!Updater.pendingWhatsNew("0.11.0", fresh, true, Collections.<String>emptyList()), "no notes, no card");
+        check(!Updater.pendingWhatsNew("junk", fresh, true, notes), "unparseable current version");
+        check(!Updater.pendingWhatsNew("", fresh, true, notes), "empty current version");
+        check(!Updater.pendingWhatsNew("0.11.0", new Updater.State(0, null, "junk"), true, notes), "unparseable seen version");
     }
 
     public static void main(String[] args) throws Exception {

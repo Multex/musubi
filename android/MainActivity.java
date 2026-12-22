@@ -3625,13 +3625,12 @@ public class MainActivity extends Activity {
     private void startUpdateChecks() {
         String current = versionName();
         Updater.State state = updateState();
-        List<String> notes = Updater.whatsNewNotes(BuildConfig.PLAY_STORE);
         // Nothing saved yet but settings exist: this is an update from a version before the card existed.
         boolean existingInstall = !pcs.isEmpty() || prefs.contains("pcs") || prefs.contains("host")
             || prefs.contains("sound") || prefs.contains("mic");
-        if (Updater.pendingWhatsNew(current, state, existingInstall, notes)) {
+        if (Updater.pendingWhatsNew(current, state, existingInstall, Updater.WHATS_NEW)) {
             prefs.edit().putString("update_seen_version", current).apply();
-            handler.post(() -> queueUpdateModal(() -> showWhatsNew(current, notes)));
+            handler.post(() -> queueUpdateModal(() -> showWhatsNew(current)));
         } else if (!current.equals(state.lastSeenVersion) && Updater.parseVersion(current) != null) {
             prefs.edit().putString("update_seen_version", current).apply();
         }
@@ -3724,10 +3723,10 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void showWhatsNew(String current, List<String> notes) {
+    private void showWhatsNew(String current) {
         AlertDialog dialog = new AlertDialog.Builder(this).create();
         LinearLayout panel = dialogPanel("What's new in Musubi " + current);
-        addUpdateNotes(panel, notes);
+        addUpdateNotes(panel, Updater.WHATS_NEW);
         LinearLayout.LayoutParams gotItParams = buttonParams(48);
         gotItParams.topMargin = dp(20);
         panel.addView(button("Got it", PRIMARY, dialog::dismiss), gotItParams);
