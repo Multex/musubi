@@ -8,6 +8,7 @@ import threading
 import time
 import unittest
 from array import array
+from ctypes import wintypes
 from pathlib import Path
 from unittest import mock
 
@@ -129,6 +130,14 @@ class ConsoleTest(unittest.TestCase):
         self.assertEqual(self.pads[0].states[-1], (1, [5, 0, 0, 0, 0, 0, 0, 0]))
         self.send(b'12345678')
         self.assertEqual(self.phone.recv(64), b'12345678')
+
+    def test_an_earbud_tap_presses_its_media_key_once(self):
+        self.allow()
+        self.send(hello())
+        with mock.patch.object(win_main, 'press_media_key') as press:
+            for tap, key in ((1, core.PLAY_PAUSE), (1, core.PLAY_PAUSE), (2, core.PREVIOUS)):
+                self.send(core.MEDIA.pack(core.MEDIA_MAGIC, tap, key))
+        self.assertEqual(press.call_args_list, [mock.call(core.PLAY_PAUSE), mock.call(core.PREVIOUS)])
 
     def test_a_stall_from_a_connected_phone_is_logged(self):
         self.allow()
@@ -454,6 +463,28 @@ class DriverTest(unittest.TestCase):
         vibration = (ctypes.c_ushort * 2)(0xffff, 0)
         self.assertEqual(self.xinput.XInputSetState(slot, ctypes.byref(vibration)), 0)
         self.wait_for(lambda: True if (255, 0) in self.rumbles else None)
+
+
+@unittest.skipUnless(sys.platform == 'win32', 'needs Windows')
+class RealMediaKeyTest(unittest.TestCase):
+    def test_windows_gets_each_key_once(self):
+        user32 = ctypes.windll.user32
+        for key, code in win_main.MEDIA_KEYS.items():
+            # A hotkey also keeps the press from the player of whoever runs this.
+            self.assertTrue(user32.RegisterHotKey(None, key, 0, code), ctypes.FormatError())
+            self.addCleanup(user32.UnregisterHotKey, None, key)
+        for key in win_main.MEDIA_KEYS:
+            win_main.press_media_key(key)
+        got = []
+        message = wintypes.MSG()
+        end = time.monotonic() + 1
+        while time.monotonic() < end and len(got) < 4:
+            # WM_HOTKEY, taken off the queue.
+            if user32.PeekMessageW(ctypes.byref(message), None, 0x0312, 0x0312, 1):
+                got.append(message.wParam)
+            else:
+                time.sleep(0.02)
+        self.assertEqual(got, [core.PLAY_PAUSE, core.NEXT, core.PREVIOUS])
 
 
 class AutostartTest(unittest.TestCase):

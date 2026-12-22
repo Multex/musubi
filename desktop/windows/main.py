@@ -28,6 +28,8 @@ LOG_FILE = Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'musubi' / 'mus
 FIREWALL_HINT_AFTER = 30
 GAP_LOG_AFTER = 1.5  # A phone with an idle controller only talks once a second.
 MEMORY_LOG_AFTER = 300
+# Windows' virtual key codes for the media keys.
+MEDIA_KEYS = {core.PLAY_PAUSE: 0xB3, core.NEXT: 0xB0, core.PREVIOUS: 0xB1}
 log = logging.getLogger('musubi')
 
 
@@ -45,6 +47,14 @@ def memory_mb():
     kernel32.K32GetProcessMemoryInfo.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_ulong]
     kernel32.K32GetProcessMemoryInfo(kernel32.GetCurrentProcess(), ctypes.byref(counters), ctypes.sizeof(counters))
     return round(counters.working_set / 2 ** 20, 1)
+
+
+def press_media_key(key):
+    """Same as the key on a keyboard: Windows picks the player. It drops the key while a program run as administrator
+    is in front."""
+    for up in (0, 2):
+        # 1 marks an extended key, which the media keys are.
+        ctypes.windll.user32.keybd_event(MEDIA_KEYS[key], 0, 1 | up, ctypes.c_size_t(0))
 
 
 class Console:
@@ -75,7 +85,8 @@ class Console:
         self.seq = 0
         self.quiet = core.HANGOVER
         self.bridge = core.Bridge(sock, self.config['phones'], self.on_status,
-                                  make_pad=make_pad or (lambda slot=0: win_pad.Pad(lambda large, small, s=slot: self.on_rumble(large, small, s))))
+                                  make_pad=make_pad or (lambda slot=0: win_pad.Pad(lambda large, small, s=slot: self.on_rumble(large, small, s))),
+                                  on_media=self.on_media)
 
     def post(self, *item):
         self.inbox.put(item)
@@ -83,6 +94,10 @@ class Console:
 
     def on_rumble(self, large, small, slot=0):
         self.post('rumble', large, small, slot)
+
+    def on_media(self, key):
+        log.info('earbuds: %s', core.MEDIA_NAMES[key])
+        press_media_key(key)
 
     def on_pcm(self, data):
         self.post('audio', data)

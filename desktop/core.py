@@ -43,6 +43,7 @@ MIC_MAGIC = b'PBMC'
 MEDIA = struct.Struct('!4sIB')
 MEDIA_MAGIC = b'PBMK'
 PLAY_PAUSE, NEXT, PREVIOUS = 1, 2, 3
+MEDIA_NAMES = {PLAY_PAUSE: 'play/pause', NEXT: 'next', PREVIOUS: 'previous'}
 # PC to phone: magic, sequence number, then PCM.
 AUDIO = struct.Struct('!4sH')
 AUDIO_MAGIC = b'PBAU'
@@ -385,7 +386,7 @@ class Bridge:
         if ip != self.active or len(data) != MEDIA.size or not self.on_media:
             return
         _, tap, key = MEDIA.unpack(data)
-        if tap in self.taps or key not in (PLAY_PAUSE, NEXT, PREVIOUS):
+        if tap in self.taps or key not in MEDIA_NAMES:
             return
         self.taps.append(tap)
         self.on_media(key)

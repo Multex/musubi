@@ -109,6 +109,7 @@ jobs:
           if (-not (Select-String -Path "$logs/musubi.log" -Pattern 'tray icon added' -Quiet)) { throw 'The tray icon was never added.' }
           if (-not (Select-String -Path "$logs/musubi.log" -Pattern 'listening' -Quiet)) { throw 'The app never started listening.' }
           if (-not (Select-String -Path "$logs/musubi.log" -Pattern 'first packet' -Quiet)) { throw 'No packet arrived from the pretend phone.' }
+          if (-not (Select-String -Path "$logs/musubi.log" -Pattern 'earbuds: play/pause' -Quiet)) { throw 'The earbud tap did nothing.' }
           if (-not (Select-String -Path "$logs/musubi-window.log" -Pattern 'window shown' -Quiet)) { throw 'The window never opened.' }
       - uses: actions/upload-artifact@v4
         if: always()

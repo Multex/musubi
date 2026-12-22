@@ -298,7 +298,7 @@ def run_service():
             mic_level.add(pcm)
 
     def on_media(key):
-        log.info('earbuds: %s', {core.PLAY_PAUSE: 'play/pause', core.NEXT: 'next', core.PREVIOUS: 'previous'}[key])
+        log.info('earbuds: %s', core.MEDIA_NAMES[key])
         if media:
             media.press(key)
 
