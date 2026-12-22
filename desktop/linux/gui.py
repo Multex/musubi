@@ -12,7 +12,7 @@ from pathlib import Path
 from gi.repository import Gio, GLib
 
 import system
-from core import pending_phones, tray_text  # noqa: E402
+from core import pending_phones, tray_text  # After system, which puts core.py's folder on sys.path.
 from tray import Tray, tray_available
 
 log = logging.getLogger('musubi')
