@@ -3,6 +3,7 @@ import fcntl
 import io
 import json
 import os
+import signal
 import socket
 import struct
 import subprocess
@@ -1219,6 +1220,28 @@ class ServiceTest(unittest.TestCase):
         for status in statuses:
             self.assertEqual(status['pending'], [])
         self.assertTrue(any(status['phone'] and status['phone']['ip'] == '127.0.0.1' for status in statuses))
+
+    def test_sigterm_ends_the_loop_and_never_cuts_cleanup_short(self):
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.addCleanup(sock.close)
+        in_r, in_w = os.pipe()
+        out_r, out_w = os.pipe()
+        for fd in (in_r, in_w, out_r, out_w):
+            self.addCleanup(os.close, fd)
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM))
+        sound = mock.Mock(capture=None, **{'sources.return_value': []})
+        # The loop stops an unwanted mic every step, and the cleanup stops it again.
+        mic = mock.Mock(**{'stop.side_effect': lambda: signal.raise_signal(signal.SIGTERM)})
+        with mock.patch.object(musubi, 'bind_socket', return_value=sock), \
+                mock.patch.object(musubi, 'cable', None), \
+                mock.patch.object(audio, 'PhoneAudio', return_value=sound), \
+                mock.patch.object(audio, 'PhoneMic', return_value=mic), \
+                mock.patch.object(musubi.Bridge, 'close') as close, \
+                mock.patch.object(musubi.sys, 'stdin', mock.Mock(**{'fileno.return_value': in_r})), \
+                mock.patch.object(musubi.sys, 'stdout', mock.Mock(**{'fileno.return_value': out_w})):
+            musubi.run_service()
+        self.assertEqual(mic.stop.call_count, 2)
+        close.assert_called_once()
 
     def test_write_event_keeps_emoji_status_under_pipe_buf(self):
         emoji = '🎮' * core.MAX_NAME

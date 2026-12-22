@@ -288,8 +288,14 @@ def run_service():
     sound.remove_stale()
     mic.remove_stale()
     levels = audio.Levels()
-    # SystemExit runs the finally below, so a terminated service doesn't leave its sink behind.
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    running = True
+
+    def on_sigterm(*_):
+        # Raising here could cut the cleanup below short, or vanish inside a destructor.
+        nonlocal running
+        running = False
+
+    signal.signal(signal.SIGTERM, on_sigterm)
     buffered = b''
     next_status = 0
     last_packet = None
@@ -306,7 +312,7 @@ def run_service():
         last_packet = now
 
     try:
-        while True:
+        while running:
             pads = bridge.open_pads()
             readable = select.select(sources + sound.sources() + [pad for _, pad in pads], [], [], TICK)[0]
             step_start = time.perf_counter()
