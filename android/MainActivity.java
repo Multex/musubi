@@ -248,7 +248,7 @@ public class MainActivity extends Activity {
     // The connected earbuds or wired headphones, or null. UI thread only.
     private String earbuds;
     private boolean earbudsWired;
-    // Active only while PC sound may play here, so the earbuds control the phone's own music the rest of the time.
+    // Null unless the earbuds control the PC: Android keeps sending taps to a session that is only inactive.
     private MediaSession mediaSession;
     // UI thread only.
     private boolean soundWasArriving;
@@ -316,7 +316,7 @@ public class MainActivity extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     // One per process, because the crash handler outlives this activity.
     private static PhoneLog log;
-    private final String[] logged = new String[4];
+    private final String[] logged = new String[5];
 
     // Update checks: only touched on the main thread.
     private boolean updateChecking, updateStatusError;
@@ -468,7 +468,6 @@ public class MainActivity extends Activity {
         // USB_STATE is sticky, so this also returns the state right now.
         Intent usbState = registerReceiver(usbStateReceiver, new IntentFilter(USB_STATE));
         cableIn = usbState != null && usbState.getBooleanExtra("connected", false);
-        createMediaSession();
         refreshOutput();
         loadPcs();
         applySelectedPc();
@@ -516,6 +515,7 @@ public class MainActivity extends Activity {
         int mic = micState();
         logChange(3, "mic: " + (micError != null ? micError : mic == MIC_LIVE ? "live" : mic == MIC_MUTED ? "muted"
             : mic == MIC_PAUSED ? "paused, the speaker is on" : micOn ? "not allowed by Android" : "off"));
+        logChange(4, "earbud buttons: " + (mediaSession != null ? "PC" : "phone"));
     }
 
     private void logChange(int topic, String line) {
@@ -588,7 +588,6 @@ public class MainActivity extends Activity {
         unregisterReceiver(noisyReceiver);
         unregisterReceiver(usbStateReceiver);
         stopAll();
-        mediaSession.release();
         closeAccessory();
     }
 
@@ -600,7 +599,7 @@ public class MainActivity extends Activity {
         running = false;
         sender.interrupt();
         wifiLock.release();
-        mediaSession.setActive(false);
+        takeTaps(false);
         stopPlayer();
     }
 
@@ -1820,8 +1819,7 @@ public class MainActivity extends Activity {
             muted = mute;
         }
         if (stop) stopPlayer();
-        boolean takeTaps = running && !mute && pcState() != LOST;
-        if (mediaSession.isActive() != takeTaps) mediaSession.setActive(takeTaps);
+        takeTaps(running && !mute && pcState() != LOST && prefs.getBoolean("earbud_buttons", true));
         // Only a change counts: a game may keep making sound after a tap paused the music.
         boolean arriving = soundArriving();
         if (arriving != soundWasArriving) {
@@ -1831,7 +1829,13 @@ public class MainActivity extends Activity {
     }
 
     /** Earbud taps arrive as media keys. Which tap sends which key is up to the earbuds. */
-    private void createMediaSession() {
+    private void takeTaps(boolean take) {
+        if (take == (mediaSession != null)) return;
+        if (!take) {
+            mediaSession.release();
+            mediaSession = null;
+            return;
+        }
         mediaSession = new MediaSession(this, "musubi");
         mediaSession.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
         mediaSession.setCallback(new MediaSession.Callback() {
@@ -1840,7 +1844,8 @@ public class MainActivity extends Activity {
             @Override public void onSkipToNext() { sendMediaKey(NEXT, "next"); }
             @Override public void onSkipToPrevious() { sendMediaKey(PREVIOUS, "previous"); }
         });
-        tellEarbuds(false);
+        tellEarbuds(soundWasArriving);
+        mediaSession.setActive(true);
     }
 
     /** The phone can't see the PC's players, so both keys are one toggle there. */
@@ -1851,6 +1856,7 @@ public class MainActivity extends Activity {
 
     /** Earbuds skip every other tap when this doesn't change after one. */
     private void tellEarbuds(boolean playing) {
+        if (mediaSession == null) return;
         mediaSession.setPlaybackState(new PlaybackState.Builder()
             .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE
                 | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS)
@@ -3230,6 +3236,8 @@ public class MainActivity extends Activity {
         settingsSoundNow.setVisibility(View.GONE);
         soundSection.addView(settingsSoundNow);
         updateSoundNow();
+        soundSection.addView(prefRow("Earbud buttons control the PC",
+            "While PC sound plays on this phone. When off, they control the phone's own music.", "earbud_buttons", this::refreshOutput));
 
         LinearLayout controllerSection = column();
         controllerSection.addView(sectionHeading("Controllers", controller, ICON_ARROW_UP, controller ? players + " connected" : null));
