@@ -145,6 +145,7 @@ public class MainActivity extends Activity {
     private static final int PORT = 9999;
     private static final int HEARTBEAT_MS = 50;
     private static final int PING_INTERVAL_MS = 1000;
+    private static final int GOODBYE_MS = 200;
     private static final int PING_SIZE = 8;
     private static final byte[] HELLO_MAGIC = {'P', 'B', 'H', 'I'};
     private static final byte[] INPUT_MAGIC = {'P', 'B', 'I', 'N'};
@@ -276,6 +277,8 @@ public class MainActivity extends Activity {
     private volatile String networkError;
     private volatile long nextPing;
     private volatile Thread sender;
+    // Set while close() waits: the sender's last hello then tells the PC this phone is leaving.
+    private volatile boolean leaving;
     private UsbManager usbManager;
     private ParcelFileDescriptor usbFile;
     private volatile FileOutputStream usbOut;
@@ -587,7 +590,9 @@ public class MainActivity extends Activity {
         }
         unregisterReceiver(noisyReceiver);
         unregisterReceiver(usbStateReceiver);
-        stopAll();
+        // A swipe from recents can get here before the service hears about it.
+        if (isFinishing()) close();
+        else stopAll();
         closeAccessory();
     }
 
@@ -601,6 +606,19 @@ public class MainActivity extends Activity {
         wifiLock.release();
         takeTaps(false);
         stopPlayer();
+    }
+
+    /** stopAll() for a real close. Leaving the screen skips the goodbye, or a quick app switch would unplug the controller in a game. */
+    private void close() {
+        if (!running) return;
+        leaving = true;
+        stopAll();
+        try {
+            // Android may end the process as soon as this returns. A sender stuck on the cable gets no longer than this.
+            sender.join(GOODBYE_MS);
+        } catch (InterruptedException ignored) {
+        }
+        leaving = false;
     }
 
     /** Ends the player thread, which releases its AudioTrack; the next packet that may play starts a new one. */
@@ -618,7 +636,7 @@ public class MainActivity extends Activity {
         log.add("in the background");
         backgrounded = true;
         KeepAliveService.onStop = () -> {
-            stopAll();
+            close();
             finish();
         };
         handler.postDelayed(watchPc, TICK_MS);
@@ -801,7 +819,7 @@ public class MainActivity extends Activity {
                     if (now >= nextPing) {
                         nextPing = now + PING_INTERVAL_MS;
                         // Before the state, so the PC knows about the controller before any input.
-                        byte[] hello = helloPacket();
+                        byte[] hello = helloPacket(false);
                         ByteBuffer.wrap(ping).putLong(System.nanoTime());
                         if (usb != null) {
                             sendUsb(usb, hello);
@@ -843,6 +861,28 @@ public class MainActivity extends Activity {
             networkError = ex.getMessage();
         } catch (InterruptedException ignored) {
         }
+        // Here, after the loop, so no normal hello can follow it.
+        if (leaving) sayGoodbye();
+    }
+
+    /** Without it the PC shows this phone as playing until its 5 s timeout, which is still the fallback if this gets lost. */
+    private void sayGoodbye() {
+        FileOutputStream usb = usbOut;
+        InetAddress address;
+        synchronized (lock) {
+            address = target;
+        }
+        byte[] hello = helloPacket(true);
+        try {
+            if (usb != null) {
+                sendUsb(usb, hello);
+            } else if (address != null) {
+                try (DatagramSocket udp = new DatagramSocket()) {
+                    udp.send(new DatagramPacket(hello, hello.length, address, PORT));
+                }
+            }
+        } catch (IOException ignored) {
+        }
     }
 
     /** USB doesn't keep message boundaries, so each message starts with its length, matching cable.py. */
@@ -856,13 +896,17 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Tells the PC who this phone is, matching HELLO in core.py. */
-    private byte[] helloPacket() {
+    /**
+     * Tells the PC who this phone is, matching HELLO in core.py. A goodbye says sound off and no controllers, but keeps
+     * the mic state: a 0 there would remove Musubi mic from the PC and save it as off.
+     */
+    private byte[] helloPacket(boolean goodbye) {
+        boolean sound = soundOn && !goodbye;
         byte[] phone = utf8Name(Build.MODEL);
         byte[][] ctrl = new byte[MAX_PLAYERS][];
         int mask = 0;
         for (int i = 0; i < MAX_PLAYERS; i++) {
-            boolean on = slots[i].connected();
+            boolean on = slots[i].connected() && !goodbye;
             String name = slots[i].deviceName;
             if (on) mask |= 1 << i;
             ctrl[i] = on ? utf8Name(name) : new byte[0];
@@ -877,9 +921,9 @@ public class MainActivity extends Activity {
         out.put((byte) 0);
         out.put(ctrl[0]);
         out.put((byte) 0);
-        out.put((byte) ((soundOn ? FEATURE_AUDIO : 0) | FEATURE_RUMBLE | (stableSound ? FEATURE_STABLE : 0)));
+        out.put((byte) ((sound ? FEATURE_AUDIO : 0) | FEATURE_RUMBLE | (stableSound ? FEATURE_STABLE : 0)));
         // Same figure as the Headphones page; 0 means no reading.
-        int delay = soundOn ? Math.max(soundDelay(), 0) : 0;
+        int delay = sound ? Math.max(soundDelay(), 0) : 0;
         out.putShort((short) Math.min(delay, 65535));
         out.put((byte) micState());
         out.put((byte) mask);

@@ -525,6 +525,17 @@ class BridgeTest(unittest.TestCase):
         self.bridge.set_allowed([])
         self.assertFalse(self.bridge.wants_audio())
 
+    def test_a_goodbye_ends_sound_and_pads_at_once_but_keeps_the_mic(self):
+        self.bridge.on_datagram(hello(features=musubi.FEATURE_AUDIO, delay=140, mic=1, slots_mask=0b11,
+                                      extra=(b'Second pad', b'', b'')), self.PHONE)
+        self.assertEqual(len(self.pads), 2)
+        # helloPacket(true) in MainActivity.java, from a new port.
+        self.bridge.on_datagram(hello(controller=b'', connected=False, features=musubi.FEATURE_RUMBLE, delay=0, mic=1,
+                                      slots_mask=0, extra=(b'', b'', b'')), (self.PHONE[0], self.PHONE[1] + 1))
+        self.assertFalse(self.bridge.wants_audio())
+        self.assertTrue(all(pad.closed for pad in self.pads))
+        self.assertEqual(self.bridge.status()['phone']['mic'], 1)
+
     def test_a_pad_error_is_reported_instead_of_crashing(self):
         def denied(slot=0):
             raise PermissionError('no access to /dev/uinput')
