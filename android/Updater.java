@@ -85,9 +85,8 @@ final class Updater {
     }
 
     static final List<String> WHATS_NEW = Collections.unmodifiableList(Arrays.asList(
-        "Your earbuds' play/pause, next and previous buttons now control your PC while its sound plays here. You can turn this off in Settings.",
-        "This needs Musubi 0.12.0 on your PC too.",
-        "If something goes wrong, tap Share log in Settings and attach the file to your report."));
+        "Your PC now sees right away when you close Musubi here. Before, it kept showing Playing for about 5 seconds.",
+        "This is a phone update only. Your PC can stay on 0.12.0."));
 
     static String channel(boolean playStore) {
         return playStore ? "play" : "android";
