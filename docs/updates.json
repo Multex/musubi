@@ -1,20 +1,21 @@
 {
   "android": {
-    "version": "0.12.1",
-    "url": "https://github.com/Multex/musubi/releases/tag/v0.12.1"
+    "version": "0.12.2",
+    "url": "https://github.com/Multex/musubi/releases/tag/v0.12.2"
   },
   "play": {
-    "version": "0.12.1"
+    "version": "0.12.2"
   },
   "linux": {
     "version": "0.12.0",
     "url": "https://github.com/Multex/musubi/releases/tag/v0.12.0"
   },
   "windows": {
-    "version": "0.12.0-win-beta.1",
-    "url": "https://github.com/Multex/musubi/releases/tag/v0.12.0-win-beta.1"
+    "version": "0.12.2-win-beta.1",
+    "url": "https://github.com/Multex/musubi/releases/tag/v0.12.2-win-beta.1"
   },
   "notes": [
+    "0.12.2: with a Windows PC, the phone now says its mic can't be used there yet and keeps it off. This needs the new phone app and the new Windows beta.",
     "0.12.1, phone only: your PC now sees right away when you close Musubi on the phone. Before, it kept showing Playing for about 5 seconds.",
     "0.12.0: your earbuds' play/pause, next and previous buttons can control your PC while its sound plays on your phone. This needs 0.12.0 or newer on both.",
     "0.12.0: the phone app has a Share log button in Settings, for when something goes wrong."

@@ -87,7 +87,7 @@ Open **Musubi** from your launcher. It shows the address to type on your phone. 
 Built from [`desktop/windows`](desktop/windows) and tested on Windows 10 and Windows 11.
 
 1. Install the [ViGEmBus driver (v1.22.0)](https://github.com/nefarius/ViGEmBus/releases/tag/v1.22.0) so Windows can create virtual Xbox 360 pads. PC sound works without it, and Musubi will tell you if the driver is missing.
-2. Download `Musubi-windows-beta.zip` from the [Windows beta release](https://github.com/Multex/musubi/releases/tag/v0.12.0-win-beta.1) and extract the whole folder. Don't run `Musubi.exe` from inside the zip.
+2. Download `Musubi-windows-beta.zip` from the [Windows beta release](https://github.com/Multex/musubi/releases/tag/v0.12.2-win-beta.1) and extract the whole folder. Don't run `Musubi.exe` from inside the zip.
 3. Open `Musubi.exe`. Because the build isn't signed, Windows SmartScreen will show a warning; click **More info** and then **Run anyway**.
 4. On the first run, accept the Windows prompt to add a firewall rule for UDP port 9999. If you use a third-party firewall, allow UDP port 9999 yourself.
 
@@ -158,7 +158,7 @@ It works over Wi-Fi and the USB cable, and keeps playing when you switch between
 
 ## Mic
 
-Linux only for now. Musubi can send your voice to the PC through the phone's own mic. It shows up on the PC as an input called **Musubi mic**. Your earbuds keep their full sound, because Musubi never uses their mic. It's off by default.
+Linux only for now. With a Windows PC, the phone says so and keeps its mic off. Musubi can send your voice to the PC through the phone's own mic. It shows up on the PC as an input called **Musubi mic**. Your earbuds keep their full sound, because Musubi never uses their mic. It's off by default.
 
 1. On the phone, open **Mic** from the Home screen and turn on **Send my voice**, or use the switch on the PC's Mic page.
 2. In Discord or your game, pick **Musubi mic** as the input.
