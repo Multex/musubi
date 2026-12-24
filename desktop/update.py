@@ -29,6 +29,9 @@ MAX_RESPONSE_BYTES = 64 * 1024
 # Only http on this machine is allowed, so a test feed can't be a remote downgrade attack.
 LOCAL_FEED_HOSTS = ('127.0.0.1', 'localhost', '::1')
 WHATS_NEW = (
+    "The phone app now says that Windows can't use its mic yet, and keeps it off. Before, the mic looked live there.",
+    'This needs Musubi 0.12.2 on the phone too.',
+) if sys.platform == 'win32' else (
     "Your earbuds' play/pause, next and previous buttons now control your PC while its sound plays on the phone.",
     'This needs Musubi 0.12.0 on the phone too.',
     'Fixed Musubi sometimes not cleaning up when it closes.',

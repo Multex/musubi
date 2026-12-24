@@ -85,8 +85,8 @@ final class Updater {
     }
 
     static final List<String> WHATS_NEW = Collections.unmodifiableList(Arrays.asList(
-        "Your PC now sees right away when you close Musubi here. Before, it kept showing Playing for about 5 seconds.",
-        "This is a phone update only. Your PC can stay on 0.12.0."));
+        "With a Windows PC, Musubi now says the PC can't use your phone's mic yet, and keeps it off. Before, it looked live and sent your voice for nothing. This needs the new Windows beta too.",
+        "Your PC sees right away when you close Musubi here."));
 
     static String channel(boolean playStore) {
         return playStore ? "play" : "android";
