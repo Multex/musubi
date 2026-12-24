@@ -227,7 +227,8 @@ class BridgeTest(unittest.TestCase):
         self.status_calls = 0
         self.usb_sent = []
         self.bridge = Bridge(self.sock, [self.PHONE[0]], self.on_status,
-                             make_pad=self.make_pad, clock=lambda: self.now, send_usb=self.usb_sent.append)
+                             make_pad=self.make_pad, clock=lambda: self.now, send_usb=self.usb_sent.append,
+                             on_mic=lambda seq, pcm: None)
 
     def on_status(self):
         self.status_calls += 1
@@ -306,6 +307,15 @@ class BridgeTest(unittest.TestCase):
         self.usb_sent.clear()
         self.bridge.set_mic(2)
         self.assertEqual(self.usb_sent, [b'PBMS\x02'])
+
+    def test_a_pc_that_cant_use_the_mic_says_so_on_every_hello(self):
+        self.bridge.on_datagram(hello(mic=1), self.PHONE)
+        self.assertEqual(self.sock.sent, [])
+        bridge = Bridge(self.sock, [self.PHONE[0]], self.on_status, make_pad=self.make_pad, clock=lambda: self.now)
+        bridge.on_datagram(hello(mic=1), self.PHONE)
+        bridge.on_datagram(hello(mic=0), self.PHONE)
+        bridge.on_datagram(hello(mic=1), self.OTHER)
+        self.assertEqual(self.sock.sent, [(b'PBMS\x03', self.PHONE)] * 2)
 
     def test_a_paused_mic_stays_paused_until_it_is_turned_off(self):
         self.bridge.on_datagram(hello(features=0, delay=0, mic=3), self.PHONE)
@@ -639,7 +649,8 @@ class RumbleTest(unittest.TestCase):
         self.rumbles = []
         self.bridge = Bridge(self.sock, [self.PHONE[0]], lambda: None,
                              on_rumble=lambda slot, strong, weak: self.rumbles.append((slot, strong, weak)),
-                             make_pad=FakeFfUi, clock=lambda: self.now, send_usb=self.usb_sent.append)
+                             make_pad=FakeFfUi, clock=lambda: self.now, send_usb=self.usb_sent.append,
+                             on_mic=lambda seq, pcm: None)
         self.bridge.on_datagram(hello(features=musubi.FEATURE_RUMBLE), self.PHONE)
         self.pad = self.bridge.pad
 

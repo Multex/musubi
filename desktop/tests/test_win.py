@@ -110,6 +110,12 @@ class ConsoleTest(unittest.TestCase):
         self.phone.sendto(data, self.sock.getsockname())
         self.console.step(timeout=2)
 
+    def receive(self):
+        """The next message for the phone, past the "no mic" that answers every hello."""
+        while (data := self.phone.recv(2048)) == core.mic_set_message(core.NO_MIC):
+            pass
+        return data
+
     def allow(self):
         self.send(hello())
         self.console.post('line', 'y')
@@ -129,7 +135,12 @@ class ConsoleTest(unittest.TestCase):
         self.send(PACKET.pack(1, 5, 0, 0, 0, 0, 0, 0, 0))
         self.assertEqual(self.pads[0].states[-1], (1, [5, 0, 0, 0, 0, 0, 0, 0]))
         self.send(b'12345678')
-        self.assertEqual(self.phone.recv(64), b'12345678')
+        self.assertEqual(self.receive(), b'12345678')
+
+    def test_a_phone_hears_that_windows_cant_use_its_mic(self):
+        self.allow()
+        self.send(hello())
+        self.assertEqual(self.phone.recv(64), b'PBMS\x03')
 
     def test_an_earbud_tap_presses_its_media_key_once(self):
         self.allow()
@@ -173,7 +184,7 @@ class ConsoleTest(unittest.TestCase):
         pcm = b'\x01' * core.CHUNK
         self.console.sound.on_pcm(pcm)
         self.console.step(timeout=2)
-        self.assertEqual(self.phone.recv(2048), b'PBAU\0\0' + pcm)
+        self.assertEqual(self.receive(), b'PBAU\0\0' + pcm)
         self.console.bridge.last_seen -= core.PHONE_TIMEOUT + 1
         self.console.step(timeout=0)
         self.assertFalse(self.console.sound.capturing)
@@ -186,7 +197,7 @@ class ConsoleTest(unittest.TestCase):
         self.console.sound.on_pcm(pcm[:core.CHUNK])
         self.console.sound.on_pcm(pcm[core.CHUNK:])
         self.console.step(timeout=2)
-        self.assertEqual(self.phone.recv(2048), b'PBAU\0\0' + pcm)
+        self.assertEqual(self.receive(), b'PBAU\0\0' + pcm)
 
     def test_a_phone_without_the_sound_feature_never_starts_it(self):
         self.allow()
@@ -198,10 +209,10 @@ class ConsoleTest(unittest.TestCase):
         self.send(hello())
         self.console.on_rumble(255, 0)
         self.console.step(timeout=2)
-        self.assertEqual(self.phone.recv(64), core.rumble_message(0xffff, 0, 0))
+        self.assertEqual(self.receive(), core.rumble_message(0xffff, 0, 0))
         self.console.on_rumble(0, 0)
         self.console.step(timeout=2)
-        self.assertEqual(self.phone.recv(64), core.rumble_message(0, 0, 0))
+        self.assertEqual(self.receive(), core.rumble_message(0, 0, 0))
 
     def test_a_phone_that_never_said_rumble_gets_none(self):
         self.allow()
@@ -210,7 +221,7 @@ class ConsoleTest(unittest.TestCase):
         self.console.step(timeout=2)
         self.phone.settimeout(0.2)
         with self.assertRaises(TimeoutError):
-            self.phone.recv(64)
+            self.receive()
 
     def test_multi_pad_routes_input_and_rumble_per_slot(self):
         self.allow()
@@ -221,7 +232,7 @@ class ConsoleTest(unittest.TestCase):
         self.assertEqual(self.pads[1].states[-1], (2, [0] * 8))
         self.console.on_rumble(255, 0, 1)
         self.console.step(timeout=2)
-        self.assertEqual(self.phone.recv(64), core.rumble_message(0xffff, 0, 0, slot=1))
+        self.assertEqual(self.receive(), core.rumble_message(0xffff, 0, 0, slot=1))
 
 
 class SoundTest(unittest.TestCase):

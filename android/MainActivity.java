@@ -170,8 +170,9 @@ public class MainActivity extends Activity {
     private static final int MIC_OFF = 0, MIC_LIVE = 1, MIC_MUTED = 2, MIC_PAUSED = 3;
     private static final int MIC_PERMISSION = 1;
     // Magic, then the PC name in UTF-8, matching NAME_MAGIC in core.py. Only sent over the cable.
-    // Magic, then 0 = mic off, 1 = on, 2 = on and muted, matching MIC_SET in core.py.
+    // Magic, then 0 = mic off, 1 = on, 2 = on and muted, 3 = this PC can't use the mic, matching MIC_SET in core.py.
     private static final byte[] MIC_CMD_MAGIC = {'P', 'B', 'M', 'S'};
+    private static final int NO_MIC = 3;
     private static final byte[] NAME_MAGIC = {'P', 'B', 'N', 'M'};
     // Magic, a 32-bit tap id, then one of these keys, matching MEDIA in core.py.
     private static final byte[] MEDIA_MAGIC = {'P', 'B', 'M', 'K'};
@@ -273,6 +274,8 @@ public class MainActivity extends Activity {
     private volatile boolean running;
     private volatile long targetSince;
     private volatile long lastPongAt;
+    // When the PC last said it can't use the mic, or 0.
+    private volatile long noMicAt;
     private volatile long rttMs;
     private volatile String networkError;
     private volatile long nextPing;
@@ -378,6 +381,7 @@ public class MainActivity extends Activity {
     private int selectedPlayer = 1;
     private int shownPcState = -1;
     private int shownGameMic = -1;
+    private boolean shownNoMic;
     private long lastTouch;
     private long lastUiUpdate;
     private String draftName = "", draftIp = "", formError;
@@ -516,7 +520,7 @@ public class MainActivity extends Activity {
         logChange(2, "PC sound: " + (!soundOn ? "off" : (broken ? "can't play" : open ? "playing" : "on, nothing playing") + ", " + output));
 
         int mic = micState();
-        logChange(3, "mic: " + (micError != null ? micError : mic == MIC_LIVE ? "live" : mic == MIC_MUTED ? "muted"
+        logChange(3, "mic: " + (pcHasNoMic() ? "this PC can't use it" : micError != null ? micError : mic == MIC_LIVE ? "live" : mic == MIC_MUTED ? "muted"
             : mic == MIC_PAUSED ? "paused, the speaker is on" : micOn ? "not allowed by Android" : "off"));
         logChange(4, "earbud buttons: " + (mediaSession != null ? "PC" : "phone"));
     }
@@ -537,7 +541,7 @@ public class MainActivity extends Activity {
         boolean micAllowedByAndroid = hasMicPermission();
         if (micAllowedByAndroid) micDenied = false;
         // Android takes the mic back when the app closes ("Only this time"), so ask again.
-        else if (micOn && !micDenied) switchMic(true, micMuted);
+        else if (micOn && !micDenied && !pcHasNoMic()) switchMic(true, micMuted);
         if (screen == SETTINGS || screen == MIC) render();
         lastTouch = SystemClock.uptimeMillis();
         // Coming back from the background keeps the same socket, threads and AudioTrack.
@@ -698,6 +702,7 @@ public class MainActivity extends Activity {
         nextPing = 0;
         flush();
         lastPongAt = 0;
+        noMicAt = 0;
         targetSince = SystemClock.uptimeMillis();
         if (backgrounded) {
             if (currentPc() == null) stopAll();
@@ -994,7 +999,8 @@ public class MainActivity extends Activity {
             }
         } else if (length >= 5 && magic == ByteBuffer.wrap(MIC_CMD_MAGIC).getInt()) {
             int command = in.get();
-            if (command >= 0 && command <= 2) handler.post(() -> onMicCommand(command));
+            if (command == NO_MIC) noMicAt = SystemClock.uptimeMillis();
+            else if (command >= 0 && command <= 2) handler.post(() -> onMicCommand(command));
         } else if (magic == ByteBuffer.wrap(NAME_MAGIC).getInt()) {
             String name = shorten(new String(data, in.position(), in.remaining(), StandardCharsets.UTF_8)
                 .replaceAll("\\p{Cntrl}", "").trim());
@@ -1803,6 +1809,7 @@ public class MainActivity extends Activity {
         }
         targetSince = SystemClock.uptimeMillis();
         lastPongAt = 0;
+        noMicAt = 0;
         rttMs = 0;
         shownPcState = -1;
     }
@@ -1819,15 +1826,22 @@ public class MainActivity extends Activity {
         return now - targetSince < PC_TIMEOUT_MS ? CONNECTING : LOST;
     }
 
+    /** The PC repeats it with every hello, so a PC that answers without it (Linux on a dual-boot PC) gets the mic back. */
+    private boolean pcHasNoMic() {
+        return noMicAt != 0 && lastPongAt - noMicAt < PC_TIMEOUT_MS;
+    }
+
     private void refreshStatus() {
         int state = pcState();
+        boolean noMic = pcHasNoMic();
         refreshOutput();
         // Picks up the cable or a PC coming and going.
         updateMic();
         logChanges();
         if (micView != null && micThread != null) micView.start();
-        if (state != shownPcState) {
+        if (state != shownPcState || noMic != shownNoMic) {
             shownPcState = state;
+            shownNoMic = noMic;
             if (((screen == CONTROLLERS || screen == HOME || screen == HEADPHONES || screen == MIC) && currentPc() != null) || screen == GAME || screen == SETTINGS) render();
         }
         if (screen == GAME && micState() != shownGameMic) render();
@@ -1957,7 +1971,7 @@ public class MainActivity extends Activity {
 
     /** Paused: the mic would pick up PC sound from the speaker, until "Allow anyway". */
     private int micState() {
-        if (!micOn || !hasMicPermission()) return MIC_OFF;
+        if (!micOn || pcHasNoMic() || !hasMicPermission()) return MIC_OFF;
         if (micMuted) return MIC_MUTED;
         return soundOn && useSpeaker() && !micAllowed ? MIC_PAUSED : MIC_LIVE;
     }
@@ -2249,6 +2263,7 @@ public class MainActivity extends Activity {
         if (screen != EDIT_PC && screen != HOME) formError = null;
         applyGameWindow(screen == GAME);
         shownPcState = pcState();
+        shownNoMic = pcHasNoMic();
         switch (screen) {
             case HOME: setContentView(currentPc() != null ? buildHome(currentPc()) : buildMain()); break;
             case GAME: setContentView(buildGame()); break;
@@ -2387,12 +2402,12 @@ public class MainActivity extends Activity {
         sound.addView(headphones, gapped(60, 60));
         sound.addView(new IconView(this, ICON_RIGHT), gapped(20, 20));
 
-        String micTitle = mic == MIC_LIVE ? "Phone mic" : mic == MIC_MUTED ? "Muted" : mic == MIC_PAUSED ? "Paused" : "Off";
+        String micTitle = shownNoMic ? "Not on this PC" : mic == MIC_LIVE ? "Phone mic" : mic == MIC_MUTED ? "Muted" : mic == MIC_PAUSED ? "Paused" : "Off";
         LinearLayout micRow = clickableRow(() -> show(MIC), "Mic, " + micTitle + ", open");
         micRow.setMinimumHeight(dp(64));
         micRow.setPadding(dp(4), dp(6), dp(4), dp(6));
         LinearLayout micText = featureText("Mic · to PC", micTitle, TEXT);
-        micText.addView(mono(mic == MIC_LIVE ? "Live as Musubi mic" : mic == MIC_MUTED ? "Musubi mic sends silence"
+        micText.addView(mono(shownNoMic ? "Needs a Linux PC for now" : mic == MIC_LIVE ? "Live as Musubi mic" : mic == MIC_MUTED ? "Musubi mic sends silence"
             : mic == MIC_PAUSED ? "Sound is on the speaker" : "Uses the phone's own mic"));
         micRow.addView(micText, weighted(0, ViewGroup.LayoutParams.WRAP_CONTENT));
         micRow.addView(micDrawing(mic), gapped(60, 54));
@@ -2738,16 +2753,18 @@ public class MainActivity extends Activity {
     /** Laid out like the Headphones page: the state, the drawing, the switch, then Mute or what keeps the mic from working. */
     private View buildMic() {
         int mic = micState();
-        boolean live = mic == MIC_LIVE, muted = mic == MIC_MUTED, paused = mic == MIC_PAUSED, denied = micDenied;
+        boolean live = mic == MIC_LIVE, muted = mic == MIC_MUTED, paused = mic == MIC_PAUSED;
+        boolean noMic = shownNoMic, denied = micDenied && !noMic;
         LinearLayout body = column();
         body.setPadding(dp(16), dp(16), dp(16), dp(16));
         body.addView(text("Phone mic", 12, MUTED));
-        TextView title = text(denied ? "No mic permission" : live ? "Phone mic" : muted ? "Muted" : paused ? "Paused" : "Off",
+        TextView title = text(noMic ? "Not on this PC" : denied ? "No mic permission" : live ? "Phone mic" : muted ? "Muted" : paused ? "Paused" : "Off",
             16, denied ? ALERT : TEXT);
         title.setTypeface(medium());
         title.setPadding(0, dp(6), 0, 0);
         body.addView(title);
-        TextView sub = detail(denied ? "Android blocked Musubi from using the mic."
+        TextView sub = detail(noMic ? "Musubi for Windows can't use your phone's mic yet. It works with a Linux PC."
+            : denied ? "Android blocked Musubi from using the mic."
             : mic == MIC_OFF ? (micError != null ? micError : "Uses the phone's own mic, so your earbuds keep their full sound.")
             : paused ? "PC sound plays on the phone speaker, so the mic would pick up your game."
             : muted ? "Musubi mic stays picked in Discord but sends silence."
@@ -2762,7 +2779,7 @@ public class MainActivity extends Activity {
         if (denied) drawing.setContentDescription("Mic, not allowed");
         stage.addView(drawing, new FrameLayout.LayoutParams(dp(200), dp(180), Gravity.CENTER));
         body.addView(stage, weighted(ViewGroup.LayoutParams.MATCH_PARENT, 0));
-        TextView readout = mono(denied ? "Mic not allowed" : live ? "Hearing you" : muted ? "Muted"
+        TextView readout = mono(noMic ? "Mic off" : denied ? "Mic not allowed" : live ? "Hearing you" : muted ? "Muted"
             : paused ? "Mic paused" : "Turn on to send your voice");
         readout.setTextColor(denied ? ALERT : live ? ACTIVE : MUTED);
         readout.setGravity(Gravity.CENTER);
@@ -2776,15 +2793,21 @@ public class MainActivity extends Activity {
         sendText.addView(sendTitle);
         // Without the permission the mic is off for the PC too, even though the wish to have it on is kept.
         boolean shownOn = mic != MIC_OFF;
-        sendText.addView(mono(shownOn ? "Shows up on the PC as Musubi mic" : "Off here and on the PC"));
+        sendText.addView(mono(noMic ? "Needs a Linux PC for now" : shownOn ? "Shows up on the PC as Musubi mic" : "Off here and on the PC"));
         send.addView(sendText, weighted(0, ViewGroup.LayoutParams.WRAP_CONTENT));
         SwitchView toggle = new SwitchView(this);
         toggle.setChecked(shownOn);
         toggle.setContentDescription("Send my voice");
         toggle.setBackground(ripple(new ColorDrawable(0)));
-        toggle.setOnCheckedChangeListener((button, on) -> switchMic(on, false));
+        if (noMic) {
+            toggle.setEnabled(false);
+            toggle.setAlpha(0.5f);
+        } else {
+            toggle.setOnCheckedChangeListener((button, on) -> switchMic(on, false));
+        }
         send.addView(toggle, gapped(56, 44));
         body.addView(divided(send));
+        if (noMic) return withHeader("Mic", micNode(mic), () -> show(HOME), body);
 
         LinearLayout action = column();
         if (paused) {

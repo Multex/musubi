@@ -60,9 +60,10 @@ HANGOVER = 40
 # PC to phone: magic, strong and weak motor 0..65535, then ms left (0 = until the next message), optional slot 1..3. Sent on change only.
 RUMBLE = struct.Struct('!4sHHH')
 RUMBLE_MAGIC = b'PBRM'
-# PC to phone: magic, then the mic switch shared with the phone: 0 off, 1 on, 2 on and muted. Phones skip messages they don't know.
+# PC to phone: magic, then the mic switch shared with the phone: 0 off, 1 on, 2 on and muted, 3 this PC can't use the mic (sent on every hello). Phones skip messages they don't know.
 MIC_SET = struct.Struct('!4sB')
 MIC_SET_MAGIC = b'PBMS'
+NO_MIC = 3
 # PC to phone over the cable: magic, then the PC name in UTF-8. Sent on every hello; Wi-Fi phones name PCs themselves.
 NAME_MAGIC = b'PBNM'
 RUMBLE_STOPPED = (0, 0, None)
@@ -429,6 +430,8 @@ class Bridge:
                 self.on_status()
             if ip == USB:
                 self.send_to_phone(name_message(socket.gethostname()))
+            if self.on_mic is None:
+                self.send_to_phone(mic_set_message(NO_MIC))
             self._sync_pads()
             return
         if len(data) == PING_SIZE:
