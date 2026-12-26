@@ -97,7 +97,7 @@ Built from [`desktop/windows`](desktop/windows) and tested on Windows 10 and Win
 
 ### Phone
 
-1. Download `musubi.apk` from [Releases](https://github.com/Multex/musubi/releases/latest) on the phone and install it. Android will ask you to allow installs from that source; you can turn that back off afterwards. The first time, Google Play Protect may say **Unsafe app blocked**, because Musubi is built for an older Android version. Tap **More details**, then **Install anyway**.
+1. Download `musubi.apk` from [Releases](https://github.com/Multex/musubi/releases/latest) on the phone and install it. Android will ask you to allow installs from that source; you can turn that back off afterwards. The first time, Google Play Protect may show a warning, because this version doesn't come from the Play Store. Tap **More details**, then **Install anyway**.
 2. Open Musubi, type the address shown on the PC into **PC IP address**, and tap **Save PC**.
 3. On the PC, click **Allow** when Musubi asks about the phone. The phone's Home screen then shows the PC with its ping in milliseconds. You can save more than one PC and switch between them from the Home screen.
 4. Pair your Bluetooth controller (or up to four) in the phone's Bluetooth settings. If a pad was plugged into the PC, unplug it first so it doesn't stay in USB mode.
