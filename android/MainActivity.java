@@ -54,6 +54,7 @@ import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.text.format.DateFormat;
 import android.text.style.ForegroundColorSpan;
+import android.text.style.UnderlineSpan;
 import android.util.Log;
 import android.util.Patterns;
 import android.util.TypedValue;
@@ -180,6 +181,7 @@ public class MainActivity extends Activity {
     private static final byte[] MEDIA_MAGIC = {'P', 'B', 'M', 'K'};
     private static final int PLAY_PAUSE = 1, NEXT = 2, PREVIOUS = 3;
     private static final String USB_PC_NAME = "PC on USB";
+    private static final String PC_ADDRESS_HINT = "Open Musubi on the PC to see its address.\nUse the same network on both.";
     // UsbManager.ACTION_USB_STATE, hidden from the SDK.
     private static final String USB_STATE = "android.hardware.usb.action.USB_STATE";
     // The PC repeats an endless rumble every second, so a lost stop can't leave the pad buzzing past this.
@@ -2356,12 +2358,26 @@ public class MainActivity extends Activity {
     /** First run, before any PC is saved. */
     private View buildMain() {
         LinearLayout top = column();
-        top.addView(controllerBlock());
+        TextView title = text("Set up your PC first", 20, TEXT);
+        title.setTypeface(medium());
+        top.addView(title);
+        TextView need = text("Musubi needs its free app on your PC, for Linux or Windows (beta).", 14, MUTED);
+        need.setLineSpacing(0, 1.35f);
+        need.setPadding(0, dp(4), 0, 0);
+        top.addView(need);
+        // The address is spelled out because it gets typed on the PC, not opened here.
+        String site = "musubi.ruginit.com";
+        SpannableString go = new SpannableString("On the PC, go to " + site);
+        go.setSpan(new UnderlineSpan(), go.length() - site.length(), go.length(), 0);
+        LinearLayout siteRow = clickableRow(() -> openUrl("https://" + site), go.toString());
+        TextView link = text(null, 15, TEXT);
+        link.setText(go);
+        siteRow.addView(link);
+        top.addView(siteRow);
         top.addView(firstRunForm());
-        LinearLayout actions = column();
-        actions.addView(button("Save PC", PRIMARY, this::saveFirstPc), buttonParams(48));
+        top.addView(button("Save PC", PRIMARY, this::saveFirstPc), buttonParams(48));
         // Scrolls, so the keyboard can't push Save PC off a small screen.
-        return scrolling(withPad(-1, top, null, actions));
+        return scrolling(withPad(-1, top, null, controllerBlock()));
     }
 
     /** The cord: the PC on top, then one node per feature, live in amber while data flows. */
@@ -2589,7 +2605,7 @@ public class MainActivity extends Activity {
     private View firstRunForm() {
         LinearLayout form = column();
         form.addView(field("PC IP address", draftIp, "192.168.1.12", true, value -> draftIp = value));
-        TextView hint = text(formError != null ? formError : "To find it, run on the PC: ip -4 addr", 12, formError != null ? ALERT : MUTED);
+        TextView hint = text(formError != null ? formError : PC_ADDRESS_HINT, 12, formError != null ? ALERT : MUTED);
         hint.setPadding(0, dp(6), 0, 0);
         form.addView(hint);
         return divided(form);
@@ -3676,7 +3692,7 @@ public class MainActivity extends Activity {
         View ip = field("PC IP address", draftIp, "192.168.1.12", true, value -> draftIp = value);
         ip.setPadding(0, dp(12), 0, 0);
         form.addView(ip);
-        TextView hint = text(formError != null ? formError : "To find it, run on the PC: ip -4 addr", 12, formError != null ? ALERT : MUTED);
+        TextView hint = text(formError != null ? formError : PC_ADDRESS_HINT, 12, formError != null ? ALERT : MUTED);
         hint.setPadding(0, dp(6), 0, dp(12));
         form.addView(hint);
         form.addView(button("Save PC", PRIMARY, this::savePc), buttonParams(48));
