@@ -1651,7 +1651,7 @@ public class MainActivity extends Activity {
         setAxisButton(slot, ButtonMap.HAT_DOWN, hatY > 0.5f);
         setAxisButton(slot, ButtonMap.LEFT_TRIGGER, left > 0.5f);
         setAxisButton(slot, ButtonMap.RIGHT_TRIGGER, right > 0.5f);
-        if (screen == REMAP) {
+        if (screen == REMAP && slot.index == remapSlot) {
             return true;
         }
         int leftControl = slot.map.control(ButtonMap.LEFT_TRIGGER), rightControl = slot.map.control(ButtonMap.RIGHT_TRIGGER);
@@ -1684,8 +1684,8 @@ public class MainActivity extends Activity {
     }
 
     private void onInput(PadSlot slot, int input, boolean down) {
-        if (screen == REMAP) {
-            if (slot.index == remapSlot && down) remapInput(input);
+        if (screen == REMAP && slot.index == remapSlot) {
+            if (down) remapInput(input);
             return;
         }
         int control = slot.map.control(input);

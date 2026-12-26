@@ -57,7 +57,12 @@ def apply(ui, state):
     ui.syn()
 
 
-class Pad(UInput):
+class WriteOnlyUInput(UInput):
+    def _find_device(self, *_):
+        """evdev opens the new device for reading, which blocks the receiver for 0.1 to 2 s until udev allows it."""
+
+
+class Pad(WriteOnlyUInput):
     """python-evdev 2.0 never sets request_id, so it would answer the wrong game once two requests overlap."""
 
     def begin_upload(self, request_id):
@@ -85,15 +90,12 @@ def make_pad(slot=0, name=None):
     return pad
 
 
-class MediaKeys(UInput):
+class MediaKeys(WriteOnlyUInput):
     """A keyboard with only the media keys, so an earbud tap does what those keys do on this desktop."""
     CODES = {core.PLAY_PAUSE: e.KEY_PLAYPAUSE, core.NEXT: e.KEY_NEXTSONG, core.PREVIOUS: e.KEY_PREVIOUSSONG}
 
     def __init__(self):
         super().__init__({e.EV_KEY: list(self.CODES.values())}, name='Musubi media keys')
-
-    def _find_device(self, *_):
-        """evdev opens the new device for reading, which waits 2 s and fails for users outside the input group."""
 
     def press(self, key):
         for value in (1, 0):

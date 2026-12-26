@@ -634,6 +634,19 @@ class BridgeTest(unittest.TestCase):
         self.assertIsNone(bridge.status()['phone'])
         self.assertEqual(self.sock.sent, [])
 
+    def test_late_rumble_for_a_closed_pad_does_not_reach_the_next_one(self):
+        bridge = core.Bridge(self.sock, [self.PHONE[0]], self.on_status, make_pad=self.make_pad, clock=lambda: self.now)
+        features = {'features': musubi.FEATURE_RUMBLE, 'delay': 0, 'mic': 0}
+        bridge.on_datagram(hello(**features), self.PHONE)
+        bridge.on_datagram(hello(controller=b'', connected=False, **features), self.PHONE)
+        self.assertTrue(self.pads[0].closed)
+        bridge.set_rumble(100, 0)
+        bridge.on_datagram(hello(**features), self.PHONE)
+        self.now += musubi.RUMBLE_REFRESH
+        bridge.on_tick()
+        self.assertFalse(self.pads[1].closed)
+        self.assertEqual([d for d, _ in self.sock.sent if d.startswith(musubi.RUMBLE_MAGIC)], [])
+
     def test_cable_handoff_keeps_all_open_pads(self):
         self.bridge.on_datagram(
             hello(features=0, delay=0, mic=0, slots_mask=0b0011, extra=(b'Pad 2',)),
@@ -1241,6 +1254,11 @@ class LogTest(unittest.TestCase):
 
 
 class MediaKeysTest(unittest.TestCase):
+    def test_new_devices_do_not_wait_for_evdev_to_open_them(self):
+        with mock.patch('time.sleep', side_effect=AssertionError('blocked the receiver')):
+            for device in (musubi.Pad, musubi.MediaKeys):
+                self.assertIsNone(device.__new__(device)._find_device(-1))
+
     def test_each_key_is_pressed_and_released(self):
         keys = musubi.MediaKeys.__new__(musubi.MediaKeys)
         sent = []

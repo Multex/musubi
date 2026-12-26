@@ -474,6 +474,8 @@ class Bridge:
     def set_rumble(self, strong, weak, slot=0):
         """For pads that report motor levels, 0..65535, instead of effects."""
         target = self.slots[slot]
+        if target.pad is None:
+            return  # Queued before the pad closed, and the next pad in this slot would inherit it.
         target.rumble = (strong, weak, None) if strong or weak else RUMBLE_STOPPED
         self._send_rumble(target)
 
