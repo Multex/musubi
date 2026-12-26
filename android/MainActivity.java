@@ -619,7 +619,7 @@ public class MainActivity extends Activity {
         stopPlayer();
     }
 
-    /** stopAll() for a real close. Leaving the screen skips the goodbye, or a quick app switch would unplug the controller in a game. */
+    /** stopAll() for a real close. Leaving the screen only says the sound is off, or a quick app switch would unplug the controller in a game. */
     private void close() {
         if (!running) return;
         leaving = true;
@@ -838,7 +838,7 @@ public class MainActivity extends Activity {
                     if (now >= nextPing) {
                         nextPing = now + PING_INTERVAL_MS;
                         // Before the state, so the PC knows about the controller before any input.
-                        byte[] hello = helloPacket(false);
+                        byte[] hello = helloPacket(true, true);
                         ByteBuffer.wrap(ping).putLong(System.nanoTime());
                         if (usb != null) {
                             sendUsb(usb, hello);
@@ -880,8 +880,8 @@ public class MainActivity extends Activity {
             networkError = ex.getMessage();
         } catch (InterruptedException ignored) {
         }
-        // Here, after the loop, so no normal hello can follow it.
-        if (leaving) sayGoodbye();
+        // Here, after the loop, so no normal hello can follow it. A newer sender means the app is already back.
+        if (sender == Thread.currentThread()) sayGoodbye();
     }
 
     /** Without it the PC shows this phone as playing until its 5 s timeout, which is still the fallback if this gets lost. */
@@ -891,7 +891,7 @@ public class MainActivity extends Activity {
         synchronized (lock) {
             address = target;
         }
-        byte[] hello = helloPacket(true);
+        byte[] hello = helloPacket(false, !leaving);
         try {
             if (usb != null) {
                 sendUsb(usb, hello);
@@ -916,16 +916,16 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Tells the PC who this phone is, matching HELLO in core.py. A goodbye says sound off and no controllers, but keeps
-     * the mic state: a 0 there would remove Musubi mic from the PC and save it as off.
+     * Tells the PC who this phone is, matching HELLO in core.py. The last one leaves out the sound, and on a real close
+     * the controllers, but keeps the mic state: a 0 there would remove Musubi mic from the PC and save it as off.
      */
-    private byte[] helloPacket(boolean goodbye) {
-        boolean sound = soundOn && !goodbye;
+    private byte[] helloPacket(boolean withSound, boolean withControllers) {
+        boolean sound = soundOn && withSound;
         byte[] phone = utf8Name(Build.MODEL);
         byte[][] ctrl = new byte[MAX_PLAYERS][];
         int mask = 0;
         for (int i = 0; i < MAX_PLAYERS; i++) {
-            boolean on = slots[i].connected() && !goodbye;
+            boolean on = slots[i].connected() && withControllers;
             String name = slots[i].deviceName;
             if (on) mask |= 1 << i;
             ctrl[i] = on ? utf8Name(name) : new byte[0];
