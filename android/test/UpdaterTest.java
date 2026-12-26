@@ -121,7 +121,7 @@ public class UpdaterTest {
         Updater.Release android = Updater.parseFeed(real, "android", FALLBACK);
         check(Updater.parseVersion(android.version) != null && !android.version.startsWith("v"), "real android version");
         check(android.url.startsWith("https://github.com/"), "real android url " + android.url);
-        check(!android.notes.isEmpty() && android.notes.size() <= 8, "real android notes come from the root");
+        check(!android.notes.isEmpty() && android.notes.size() <= 8, "real android notes");
         Updater.Release linux = Updater.parseFeed(real, "linux", FALLBACK);
         check(Updater.parseVersion(linux.version) != null, "real linux entry parses too");
         rejectsFeed(real.replace("\"android\"", "\"other\""), "missing channel");
