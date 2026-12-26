@@ -3419,6 +3419,7 @@ public class MainActivity extends Activity {
         aboutSection.addView(sectionHeading("About", false, ICON_INFO, null));
         aboutSection.addView(link("PC setup guide", REPO + "#setup"));
         aboutSection.addView(link("Source code", REPO));
+        aboutSection.addView(link("Privacy policy", "https://musubi.ruginit.com/privacy.html"));
         aboutSection.addView(link("Share log", this::shareLog));
         aboutSection.addView(settingsNote("A text file with connections, errors, and the names of your devices. Nothing is sent until you pick an app."));
         aboutSection.addView(updateRow());

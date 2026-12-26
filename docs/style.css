@@ -115,6 +115,13 @@ td.no { color: var(--muted); }
 .shot { display: block; width: 100%; margin-top: 32px; border: 1px solid var(--border); border-radius: 12px; }
 .shot + .note { margin-top: 10px; }
 
+/* Privacy policy */
+.policy { padding-top: 56px; padding-bottom: 96px; }
+.policy h1 { margin-bottom: 20px; font-size: clamp(32px, 4.4vw, 48px); line-height: 1.1; color: var(--bright); }
+.policy h2 { margin: 36px 0 8px; font-size: 22px; }
+.policy p { max-width: 680px; }
+.policy .cap { margin-top: 48px; font-size: 13px; }
+
 /* In use */
 .remap { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 40px; align-items: center; margin-top: 40px; }
 .remap img { display: block; width: 100%; border: 1px solid var(--border); border-radius: 12px; }
