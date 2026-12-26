@@ -2,7 +2,7 @@
 # Builds the APK with the SDK tools directly, so there is no Gradle to match to a JDK.
 set -eu
 
-# The Google Play build leaves out the GitHub releases link; everything else is the same.
+# The Google Play build leaves out the update check and the GitHub releases link; everything else is the same.
 PLAY=false
 TEST_ONLY=false
 case "${1:-}" in
@@ -72,3 +72,14 @@ javac -source 8 -target 8 -Xlint:-options -cp "$JAR" -d build/classes build/gen/
     -alias debug -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Musubi"
 "$TOOLS/apksigner" sign --ks debug.keystore --ks-pass pass:android --out "build/$APK" build/aligned.apk
 echo "android/build/$APK"
+[ "$PLAY" = true ] || exit 0
+
+# Google Play takes new apps only as an .aab: the same code and resources, laid out the way bundletool wants them.
+# bundletool.jar comes from https://github.com/google/bundletool/releases.
+"$TOOLS/aapt2" link --proto-format -I "$JAR" --manifest AndroidManifest.xml \
+    --min-sdk-version 21 --target-sdk-version 36 -o build/proto.apk build/res.zip
+mkdir -p build/base/manifest build/base/dex
+(cd build/base && jar xf ../proto.apk && mv AndroidManifest.xml manifest/ && cp ../classes.dex dex/ && jar cMf ../base.zip .)
+java -jar "$SDK/bundletool.jar" build-bundle --modules=build/base.zip --output=build/musubi-play.aab
+jarsigner -keystore debug.keystore -storepass android build/musubi-play.aab debug >/dev/null
+echo "android/build/musubi-play.aab"
