@@ -122,10 +122,6 @@ public class UpdaterTest {
         check(Updater.parseVersion(android.version) != null && !android.version.startsWith("v"), "real android version");
         check(android.url.startsWith("https://github.com/"), "real android url " + android.url);
         check(!android.notes.isEmpty() && android.notes.size() <= 8, "real android notes come from the root");
-        Updater.Release play = Updater.parseFeed(real, "play", FALLBACK);
-        check(Updater.parseVersion(play.version) != null, "real play version");
-        check(play.url.isEmpty(), "play never carries a link");
-        check(play.notes.equals(android.notes), "play shares root notes");
         Updater.Release linux = Updater.parseFeed(real, "linux", FALLBACK);
         check(Updater.parseVersion(linux.version) != null, "real linux entry parses too");
         rejectsFeed(real.replace("\"android\"", "\"other\""), "missing channel");
@@ -137,8 +133,6 @@ public class UpdaterTest {
             "http url uses the fallback");
         check(Updater.parseFeed("{\"android\":{\"version\":\"1.2\",\"url\":5}}", "android", FALLBACK).url.equals(FALLBACK),
             "non-string url uses the fallback");
-        check(Updater.parseFeed("{\"play\":{\"version\":\"1.2\",\"url\":\"https://x/y\"}}", "play", FALLBACK).url.isEmpty(),
-            "play ignores a url in the feed");
         check(Updater.parseFeed(feed("1.2"), "android", "").url.isEmpty(), "empty fallback stays empty (Play build)");
 
         // Entry notes win over root notes, even an empty list.
@@ -325,7 +319,7 @@ public class UpdaterTest {
             throwsA(IllegalArgumentException.class, () -> Updater.fetchLatest("android", base + "/big", "1", FALLBACK), "over 64 KiB");
             throwsA(IllegalArgumentException.class, () -> Updater.fetchLatest("android", base + "/badutf8", "1", FALLBACK), "bad UTF-8");
             throwsA(IllegalArgumentException.class, () -> Updater.fetchLatest("android", base + "/notjson", "1", FALLBACK), "not JSON");
-            throwsA(IllegalArgumentException.class, () -> Updater.fetchLatest("play", base + "/ok", "1", FALLBACK), "channel missing");
+            throwsA(IllegalArgumentException.class, () -> Updater.fetchLatest("windows", base + "/ok", "1", FALLBACK), "channel missing");
             throwsA(IOException.class, () -> Updater.fetchLatest("android", base + "/evil", "1", FALLBACK), "redirect to remote http");
             throwsA(IOException.class, () -> Updater.fetchLatest("android", base + "/ftp", "1", FALLBACK), "redirect to ftp");
             throwsA(IOException.class, () -> Updater.fetchLatest("android", base + "/loop", "1", FALLBACK), "redirect loop");
@@ -345,40 +339,31 @@ public class UpdaterTest {
     private static void policy() {
         long day = Updater.CHECK_INTERVAL_MS;
         long now = 10 * day;
-        for (boolean play : new boolean[] {false, true}) {
-            check(Updater.channel(play).equals(play ? "play" : "android"), "channel " + play);
-        }
-
-        check(Updater.shouldAutoCheck(false, new Updater.State(0, null, null), now), "never checked");
-        check(Updater.shouldAutoCheck(false, new Updater.State(-5, null, null), now), "negative time");
-        check(!Updater.shouldAutoCheck(false, new Updater.State(now - 1, null, null), now), "just checked");
-        check(!Updater.shouldAutoCheck(false, new Updater.State(now - day + 1, null, null), now), "a moment before a day");
-        check(Updater.shouldAutoCheck(false, new Updater.State(now - day, null, null), now), "exactly a day");
-        check(Updater.shouldAutoCheck(false, new Updater.State(now + 1, null, null), now), "saved time in the future");
-        check(Updater.shouldAutoCheck(false, new Updater.State(now, null, null), now) == false, "same millisecond");
-        check(!Updater.shouldAutoCheck(true, new Updater.State(0, null, null), now), "Play never auto checks");
-        check(!Updater.shouldAutoCheck(true, new Updater.State(now - 5 * day, null, null), now), "Play never auto checks, old time");
+        check(Updater.shouldAutoCheck(new Updater.State(0, null, null), now), "never checked");
+        check(Updater.shouldAutoCheck(new Updater.State(-5, null, null), now), "negative time");
+        check(!Updater.shouldAutoCheck(new Updater.State(now - 1, null, null), now), "just checked");
+        check(!Updater.shouldAutoCheck(new Updater.State(now - day + 1, null, null), now), "a moment before a day");
+        check(Updater.shouldAutoCheck(new Updater.State(now - day, null, null), now), "exactly a day");
+        check(Updater.shouldAutoCheck(new Updater.State(now + 1, null, null), now), "saved time in the future");
+        check(Updater.shouldAutoCheck(new Updater.State(now, null, null), now) == false, "same millisecond");
 
         Updater.State fresh = new Updater.State(0, null, null);
         Updater.State dismissed = new Updater.State(0, "0.12.0", null);
         Updater.Release r12 = new Updater.Release("0.12.0", "https://example.com/r", Collections.<String>emptyList());
         Updater.Release r11 = new Updater.Release("0.11.0", "https://example.com/r", Collections.<String>emptyList());
-        check(Updater.shouldNotify(false, r12, "0.11.0", fresh), "newer pops up");
-        check(!Updater.shouldNotify(false, r12, "0.11.0", dismissed), "dismissed version stays quiet");
-        check(Updater.shouldNotify(false, new Updater.Release("0.12.1", "", Collections.<String>emptyList()), "0.11.0", dismissed),
+        check(Updater.shouldNotify(r12, "0.11.0", fresh), "newer pops up");
+        check(!Updater.shouldNotify(r12, "0.11.0", dismissed), "dismissed version stays quiet");
+        check(Updater.shouldNotify(new Updater.Release("0.12.1", "", Collections.<String>emptyList()), "0.11.0", dismissed),
             "a newer one than the dismissed pops up again");
-        check(!Updater.shouldNotify(false, r11, "0.11.0", fresh), "same version");
-        check(!Updater.shouldNotify(false, r11, "0.12.0", fresh), "older version");
-        check(!Updater.shouldNotify(true, r12, "0.11.0", fresh), "Play never notifies");
+        check(!Updater.shouldNotify(r11, "0.11.0", fresh), "same version");
+        check(!Updater.shouldNotify(r11, "0.12.0", fresh), "older version");
 
         Updater.State autoOff = new Updater.State(0, null, null, false);
         Updater.State autoOn = new Updater.State(0, null, null, true);
-        check(!Updater.shouldAutoCheck(false, autoOff, now), "autoCheck=false skips auto check");
-        check(Updater.shouldAutoCheck(false, autoOn, now), "autoCheck=true allows auto check");
-        check(!Updater.shouldAutoCheck(true, autoOn, now), "Play skips auto check even when autoCheck=true");
-        check(!Updater.shouldNotify(false, r12, "0.11.0", autoOff), "autoCheck=false suppresses auto popup");
-        check(Updater.shouldNotify(false, r12, "0.11.0", autoOn), "autoCheck=true allows auto popup");
-        check(!Updater.shouldNotify(true, r12, "0.11.0", autoOn), "Play suppresses auto popup even when autoCheck=true");
+        check(!Updater.shouldAutoCheck(autoOff, now), "autoCheck=false skips auto check");
+        check(Updater.shouldAutoCheck(autoOn, now), "autoCheck=true allows auto check");
+        check(!Updater.shouldNotify(r12, "0.11.0", autoOff), "autoCheck=false suppresses auto popup");
+        check(Updater.shouldNotify(r12, "0.11.0", autoOn), "autoCheck=true allows auto popup");
 
         List<String> notes = Updater.WHATS_NEW;
         for (String line : notes) check(line.indexOf('\u2014') < 0, "no em dash");

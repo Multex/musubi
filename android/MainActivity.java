@@ -3422,7 +3422,7 @@ public class MainActivity extends Activity {
         aboutSection.addView(link("Privacy policy", "https://musubi.ruginit.com/privacy.html"));
         aboutSection.addView(link("Share log", this::shareLog));
         aboutSection.addView(settingsNote("A text file with connections, errors, and the names of your devices. Nothing is sent until you pick an app."));
-        aboutSection.addView(updateRow());
+        if (!BuildConfig.PLAY_STORE) aboutSection.addView(updateRow());
         if (updateStatus != null) {
             TextView status = settingsNote(updateStatus);
             status.setTextColor(updateStatusError ? ALERT : MUTED);
@@ -3752,7 +3752,8 @@ public class MainActivity extends Activity {
         } else if (!current.equals(state.lastSeenVersion) && Updater.parseVersion(current) != null) {
             prefs.edit().putString("update_seen_version", current).apply();
         }
-        if (Updater.shouldAutoCheck(BuildConfig.PLAY_STORE, state, System.currentTimeMillis())) checkForUpdates(false);
+        // The Play Store updates its own version.
+        if (!BuildConfig.PLAY_STORE && Updater.shouldAutoCheck(state, System.currentTimeMillis())) checkForUpdates(false);
     }
 
     private void checkForUpdates(boolean manual) {
@@ -3766,8 +3767,7 @@ public class MainActivity extends Activity {
         String current = versionName();
         Thread worker = new Thread(() -> {
             try {
-                Updater.Release release = Updater.fetchLatest(Updater.channel(BuildConfig.PLAY_STORE),
-                    Updater.UPDATES_URL, current, BuildConfig.RELEASES_URL);
+                Updater.Release release = Updater.fetchLatest("android", current, BuildConfig.RELEASES_URL);
                 handler.post(() -> onUpdateResult(manual, release, null));
             } catch (Exception failed) {
                 handler.post(() -> onUpdateResult(manual, null, failed));
@@ -3795,7 +3795,7 @@ public class MainActivity extends Activity {
                     updateStatus = "Musubi " + release.version + " is available.";
                     updateStatusError = false;
                     queueUpdateModal(() -> showUpdateAvailable(release, false));
-                } else if (Updater.shouldNotify(BuildConfig.PLAY_STORE, release, current, state) && screen != GAME) {
+                } else if (Updater.shouldNotify(release, current, state) && screen != GAME) {
                     queueUpdateModal(() -> {
                         if (screen != GAME && updateState().autoCheck) showUpdateAvailable(release, true);
                     });
@@ -3867,28 +3867,18 @@ public class MainActivity extends Activity {
     private void showUpdateAvailable(Updater.Release release, boolean rememberDismiss) {
         AlertDialog dialog = new AlertDialog.Builder(this).create();
         LinearLayout panel = dialogPanel("Musubi " + release.version + " is available");
-        String running = "You are running " + versionName() + ". ";
-        TextView detail = detail(running + (BuildConfig.PLAY_STORE
-            ? "Update Musubi from Google Play." : "Download the new release from GitHub."));
-        panel.addView(detail);
+        panel.addView(detail("You are running " + versionName() + ". Download the new release from GitHub."));
         addUpdateNotes(panel, release.notes);
         Runnable rememberVersion = () -> {
             if (rememberDismiss) prefs.edit().putString("update_dismissed", release.version).apply();
         };
         LinearLayout.LayoutParams updateParams = buttonParams(48);
         updateParams.topMargin = dp(20);
-        if (BuildConfig.PLAY_STORE) {
-            panel.addView(button("Open Play Store", PRIMARY, () -> {
-                dialog.dismiss();
-                openPlayStore();
-            }), updateParams);
-        } else {
-            panel.addView(button("Download update", PRIMARY, () -> {
-                rememberVersion.run();
-                dialog.dismiss();
-                openUrl(release.url);
-            }), updateParams);
-        }
+        panel.addView(button("Download update", PRIMARY, () -> {
+            rememberVersion.run();
+            dialog.dismiss();
+            openUrl(release.url);
+        }), updateParams);
         panel.addView(spaced(button("Later", SECONDARY, () -> {
             rememberVersion.run();
             dialog.dismiss();
@@ -3896,14 +3886,6 @@ public class MainActivity extends Activity {
         // Back and a tap outside count as Later.
         dialog.setOnCancelListener(cancelled -> rememberVersion.run());
         showUpdateDialog(dialog, panel);
-    }
-
-    private void openPlayStore() {
-        try {
-            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Updater.PLAY_MARKET_URI)));
-        } catch (ActivityNotFoundException noStoreApp) {
-            openUrl(Updater.PLAY_WEB_URL);
-        }
     }
 
     /** A Settings row that looks like the links around it and is dimmed while a check runs. */

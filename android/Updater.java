@@ -28,8 +28,6 @@ import java.util.Map;
  */
 final class Updater {
     static final String UPDATES_URL = "https://musubi.ruginit.com/updates.json";
-    static final String PLAY_MARKET_URI = "market://details?id=io.github.multex.musubi";
-    static final String PLAY_WEB_URL = "https://play.google.com/store/apps/details?id=io.github.multex.musubi";
     static final long CHECK_INTERVAL_MS = 24L * 60 * 60 * 1000;
     static final int FETCH_TIMEOUT_MS = 6000;
     // A feed this small has no excuse to be bigger, so a huge body means something else answered.
@@ -90,10 +88,6 @@ final class Updater {
     /** Only for people whose "Ask to open Musubi" the update turned off. */
     static final String ASK_OPEN_NOTE = "Android now needs your permission for Ask to open Musubi, the notification you get when a "
         + "controller turns on. It's off until you allow it.";
-
-    static String channel(boolean playStore) {
-        return playStore ? "play" : "android";
-    }
 
     private static boolean isDigits(String part) {
         if (part.isEmpty()) return false;
@@ -251,10 +245,8 @@ final class Updater {
         }
         String version = ((String) rawVersion).trim();
         if (version.startsWith("v") || version.startsWith("V")) version = version.substring(1);
-        // Google Play updates only come from Google Play, so that channel never carries a link.
         Object rawUrl = entry.get("url");
-        String url = "play".equals(channel) ? ""
-            : safeDownloadUrl(rawUrl instanceof String ? (String) rawUrl : null, fallbackDownloadUrl);
+        String url = safeDownloadUrl(rawUrl instanceof String ? (String) rawUrl : null, fallbackDownloadUrl);
         return new Release(version, url, feedNotes(entry, root));
     }
 
@@ -340,16 +332,16 @@ final class Updater {
         }
     }
 
-    /** One automatic check a day, so launching often doesn't hammer the feed. Google Play does its own. */
-    static boolean shouldAutoCheck(boolean playStore, State state, long nowMs) {
-        if (playStore || !state.autoCheck) return false;
+    /** One automatic check a day, so launching often doesn't hammer the feed. */
+    static boolean shouldAutoCheck(State state, long nowMs) {
+        if (!state.autoCheck) return false;
         // A time in the future means the clock was wrong when it was saved, so check again.
         return state.lastCheckMs <= 0 || nowMs < state.lastCheckMs || nowMs - state.lastCheckMs >= CHECK_INTERVAL_MS;
     }
 
     /** A new release pops up once; Later keeps that version quiet until the next one. */
-    static boolean shouldNotify(boolean playStore, Release release, String currentVersion, State state) {
-        if (playStore || !state.autoCheck) return false;
+    static boolean shouldNotify(Release release, String currentVersion, State state) {
+        if (!state.autoCheck) return false;
         return isNewer(release.version, currentVersion) && !release.version.equals(state.dismissedVersion);
     }
 

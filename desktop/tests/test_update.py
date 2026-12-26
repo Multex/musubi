@@ -133,11 +133,6 @@ class ParseFeedTest(unittest.TestCase):
         windows = parse_feed(self.real_feed, 'windows')
         self.assertIsNotNone(parse_version(windows.version))
         self.assertTrue(windows.url.startswith('https://github.com/'))
-        # The play channel carries no url, so it gets the safe releases page.
-        play = parse_feed(self.real_feed, 'play')
-        self.assertIsNotNone(parse_version(play.version))
-        self.assertEqual(play.url, RELEASES)
-        self.assertEqual(play.notes, linux.notes)
 
     def test_a_v_prefix_and_notes_list_in_the_entry_win(self):
         feed = json.dumps({'linux': {'version': ' v0.11.0 ', 'url': 'https://x.y/z', 'notes': [' First ', '']}})
