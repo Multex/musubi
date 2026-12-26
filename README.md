@@ -236,7 +236,7 @@ The virtual pad uses the same IDs and layout as the kernel's `xpad` driver, so g
 
 ## Build the app
 
-`build.sh` calls the SDK tools directly, without Gradle. You need `platforms;android-28` and `build-tools;34.0.0` in `~/Android/Sdk`, or in `ANDROID_HOME`. It needs Java 17, because `d8` crashes on Java 27. The script looks in `/usr/lib/jvm/java-17-temurin`, so set `JAVA_HOME` if yours is somewhere else.
+`build.sh` calls the SDK tools directly, without Gradle. You need `platforms;android-36` and `build-tools;34.0.0` in `~/Android/Sdk`, or in `ANDROID_HOME`. It needs Java 17, because `d8` crashes on Java 27. The script looks in `/usr/lib/jvm/java-17-temurin`, so set `JAVA_HOME` if yours is somewhere else.
 
 ```sh
 ./build.sh

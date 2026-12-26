@@ -85,8 +85,11 @@ final class Updater {
     }
 
     static final List<String> WHATS_NEW = Collections.unmodifiableList(Arrays.asList(
-        "With a Windows PC, Musubi now says the PC can't use your phone's mic yet, and keeps it off. Before, it looked live and sent your voice for nothing. This needs the new Windows beta too.",
-        "Your PC sees right away when you close Musubi here."));
+        "Musubi is now built for Android 16. It still works on Android 5 and newer."));
+
+    /** Only for people whose "Ask to open Musubi" the update turned off. */
+    static final String ASK_OPEN_NOTE = "Android now needs your permission for Ask to open Musubi, the notification you get when a "
+        + "controller turns on. It's off until you allow it.";
 
     static String channel(boolean playStore) {
         return playStore ? "play" : "android";
@@ -356,6 +359,11 @@ final class Updater {
         // A brand-new install has nothing new to tell; an existing one that never saw a card does.
         if (state.lastSeenVersion == null) return existingInstall;
         return isNewer(currentVersion, state.lastSeenVersion);
+    }
+
+    /** True when this launch follows an update from a version older than the given one. */
+    static boolean updatedFromBefore(String version, State state) {
+        return state.lastSeenVersion == null || isNewer(version, state.lastSeenVersion);
     }
 
     /** A small strict JSON reader: objects, arrays, strings, numbers, booleans and null, nothing else. */

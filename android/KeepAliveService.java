@@ -1,14 +1,18 @@
 package io.github.multex.musubi;
 
+import android.Manifest;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
+import android.util.Log;
 
 /** Keeps the process and CPU awake while MainActivity is in the background; the work itself stays there. */
 public class KeepAliveService extends Service {
@@ -20,6 +24,7 @@ public class KeepAliveService extends Service {
     private static final String CHANNEL = "background";
 
     private PowerManager.WakeLock wakeLock;
+    private boolean inForeground;
 
     @Override
     public void onCreate() {
@@ -56,8 +61,35 @@ public class KeepAliveService extends Service {
             .setContentIntent(open)
             .setOngoing(true)
             .addAction(0, "Stop", stop);
-        startForeground(1, builder.build());
+        if (inForeground) ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify(1, builder.build());
+        else {
+            try {
+                enterForeground(builder.build());
+                inForeground = true;
+            } catch (IllegalStateException tooLate) {
+                // Android 12+ refuses once Musubi is off the screen, and this runs a moment after onPause.
+                Log.w("musubi", "no background session", tooLate);
+                stopSession();
+            }
+        }
         return START_NOT_STICKY;
+    }
+
+    /** Once per service, while Musubi is still leaving the screen: Android 14+ refuses the mic type to a background app. */
+    private void enterForeground(Notification notification) {
+        if (Build.VERSION.SDK_INT < 30) {
+            startForeground(1, notification);
+            return;
+        }
+        // Claimed even while the mic is off, since the PC can turn it on later.
+        boolean mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+        try {
+            startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+                | (mic ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE : 0));
+        } catch (SecurityException micRefused) {
+            Log.w("musubi", "no mic in the background", micRefused);
+            startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
+        }
     }
 
     private static String contentText(boolean sound, boolean mic) {

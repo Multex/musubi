@@ -13,6 +13,7 @@ import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.DashPathEffect;
+import android.graphics.Insets;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
@@ -63,6 +64,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Button;
@@ -168,7 +170,7 @@ public class MainActivity extends Activity {
     private static final int MIC_BYTES = 480;
     // The mic byte at the end of the hello.
     private static final int MIC_OFF = 0, MIC_LIVE = 1, MIC_MUTED = 2, MIC_PAUSED = 3;
-    private static final int MIC_PERMISSION = 1;
+    private static final int MIC_PERMISSION = 1, NEARBY_PERMISSION = 2, NOTIFICATIONS_PERMISSION = 3;
     // Magic, then the PC name in UTF-8, matching NAME_MAGIC in core.py. Only sent over the cable.
     // Magic, then 0 = mic off, 1 = on, 2 = on and muted, 3 = this PC can't use the mic, matching MIC_SET in core.py.
     private static final byte[] MIC_CMD_MAGIC = {'P', 'B', 'M', 'S'};
@@ -460,7 +462,12 @@ public class MainActivity extends Activity {
         usbManager = (UsbManager) getSystemService(Context.USB_SERVICE);
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         prefs = getPreferences(MODE_PRIVATE);
-        ControllerReceiver.createChannel(this);
+        if (Build.VERSION.SDK_INT >= 33 && !prefs.getBoolean("asked_notifications", false)
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            prefs.edit().putBoolean("asked_notifications", true).apply();
+            requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATIONS_PERMISSION);
+        }
+        if (Build.VERSION.SDK_INT >= 35) keepClearOfBars();
         autoGameMode = prefs.getBoolean("autoGameMode", true);
         soundOn = prefs.getBoolean("sound", false);
         speaker = prefs.getBoolean("speaker", false);
@@ -644,10 +651,11 @@ public class MainActivity extends Activity {
             finish();
         };
         handler.postDelayed(watchPc, TICK_MS);
-        showKeepAlive();
         synchronized (audioLock) {
             audio.setBackground(true);
         }
+        // Last, because a refused start undoes the rest.
+        showKeepAlive();
     }
 
     private void leaveBackground() {
@@ -663,8 +671,14 @@ public class MainActivity extends Activity {
 
     /** Starts the service, or updates its notification when the cable comes or goes. */
     private void showKeepAlive() {
-        startService(new Intent(this, KeepAliveService.class).putExtra(KeepAliveService.EXTRA_PC, currentPc().name)
-            .putExtra(KeepAliveService.EXTRA_SOUND, soundOn).putExtra(KeepAliveService.EXTRA_MIC, micState() == MIC_LIVE));
+        try {
+            startService(new Intent(this, KeepAliveService.class).putExtra(KeepAliveService.EXTRA_PC, currentPc().name)
+                .putExtra(KeepAliveService.EXTRA_SOUND, soundOn).putExtra(KeepAliveService.EXTRA_MIC, micState() == MIC_LIVE));
+        } catch (IllegalStateException refused) {
+            // With battery use set to Restricted, Android ends the service and won't start it again from the background.
+            log.add("Android stopped the background session");
+            stopAll();
+        }
     }
 
     /** Android only lists the accessory once Musubi on the PC has switched the phone over. */
@@ -2032,8 +2046,12 @@ public class MainActivity extends Activity {
 
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
-        if (requestCode != MIC_PERMISSION) return;
-        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
+        // Empty means Android dropped the request because another one was open, so it isn't a no; onResume asks for the mic again.
+        if (requestCode != MIC_PERMISSION || results.length == 0) {
+            render();
+            return;
+        }
+        if (results[0] == PackageManager.PERMISSION_GRANTED) {
             micDenied = false;
             setMic(true, micAskMuted);
         } else {
@@ -2301,6 +2319,20 @@ public class MainActivity extends Activity {
         getWindow().getDecorView().setSystemUiVisibility(game
             ? View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
             : 0);
+        // The bars going away or coming back doesn't always send the insets again.
+        if (Build.VERSION.SDK_INT >= 35) getWindow().getDecorView().requestApplyInsets();
+    }
+
+    /** Android 15+ draws apps under the bars, the camera cutout and the keyboard. Game mode keeps the whole screen. */
+    private void keepClearOfBars() {
+        // Without a set mode, Android may also slide the window up for the keyboard.
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        findViewById(android.R.id.content).setOnApplyWindowInsetsListener((content, insets) -> {
+            Insets edges = screen == GAME ? Insets.NONE : insets.getInsets(
+                WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+            content.setPadding(edges.left, edges.top, edges.right, edges.bottom);
+            return WindowInsets.CONSUMED;
+        });
     }
 
     /** Controller drawing between the parts of a screen. Middle may be null. */
@@ -2328,7 +2360,8 @@ public class MainActivity extends Activity {
         top.addView(firstRunForm());
         LinearLayout actions = column();
         actions.addView(button("Save PC", PRIMARY, this::saveFirstPc), buttonParams(48));
-        return withPad(-1, top, null, actions);
+        // Scrolls, so the keyboard can't push Save PC off a small screen.
+        return scrolling(withPad(-1, top, null, actions));
     }
 
     /** The cord: the PC on top, then one node per feature, live in amber while data flows. */
@@ -3275,17 +3308,23 @@ public class MainActivity extends Activity {
         generalSection.addView(prefRow("Play in the background", "PC sound keeps playing after you leave Musubi. Controllers wait until you're back.", "background", null));
         boolean blocked = Build.VERSION.SDK_INT >= 24
             && !((android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE)).areNotificationsEnabled();
-        LinearLayout notificationsOff = column();
-        generalSection.addView(prefRow("Ask to open Musubi", "Shows a notification when a paired controller turns on.", "ask_open",
-            () -> notificationsOff.setVisibility(blocked && prefs.getBoolean("ask_open", true) ? View.VISIBLE : View.GONE)));
-        if (blocked) {
-            TextView warning = settingsNote("Android has notifications off for Musubi, so this can't show.");
+        boolean askOpen = prefs.getBoolean(ControllerReceiver.ASK_OPEN, ControllerReceiver.ASK_OPEN_DEFAULT);
+        boolean nearby = ControllerReceiver.hasNearby(this);
+        generalSection.addView(prefRow("Ask to open Musubi", "Shows a notification when a paired controller turns on."
+            + (askOpen || nearby ? "" : " Android will ask to allow Nearby devices."),
+            ControllerReceiver.ASK_OPEN, ControllerReceiver.ASK_OPEN_DEFAULT, () -> {
+                if (!askOpen && !nearby) askNearby();
+                else render();
+            }));
+        if (askOpen && (!nearby || blocked)) {
+            LinearLayout cantShow = column();
+            TextView warning = settingsNote("Android has " + (nearby ? "notifications" : "Nearby devices") + " off for Musubi, so this can't show.");
             warning.setTextColor(ALERT);
-            notificationsOff.addView(warning);
-            notificationsOff.addView(spaced(button("Allow notifications", SECONDARY, this::openNotificationSettings), 44));
-            notificationsOff.setPadding(0, 0, 0, dp(4));
-            notificationsOff.setVisibility(prefs.getBoolean("ask_open", true) ? View.VISIBLE : View.GONE);
-            generalSection.addView(notificationsOff);
+            cantShow.addView(warning);
+            cantShow.addView(spaced(nearby ? button("Allow notifications", SECONDARY, this::openNotificationSettings)
+                : button("Allow Nearby devices", SECONDARY, this::openAppSettings), 44));
+            cantShow.setPadding(0, 0, 0, dp(4));
+            generalSection.addView(cantShow);
         }
         if (!BuildConfig.PLAY_STORE) {
             generalSection.addView(prefRow("Check for updates automatically",
@@ -3552,6 +3591,10 @@ public class MainActivity extends Activity {
         return box;
     }
 
+    private void askNearby() {
+        requestPermissions(new String[] {Manifest.permission.BLUETOOTH_CONNECT}, NEARBY_PERMISSION);
+    }
+
     private void openNotificationSettings() {
         Intent intent = Build.VERSION.SDK_INT >= 26
             ? new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
@@ -3565,6 +3608,10 @@ public class MainActivity extends Activity {
     }
 
     private LinearLayout prefRow(String title, String note, String key, Runnable changed) {
+        return prefRow(title, note, key, true, changed);
+    }
+
+    private LinearLayout prefRow(String title, String note, String key, boolean byDefault, Runnable changed) {
         LinearLayout row = row();
         row.setMinimumHeight(dp(52));
         row.setPadding(0, dp(6), 0, dp(6));
@@ -3575,7 +3622,7 @@ public class MainActivity extends Activity {
         text.addView(settingsNote(note));
         row.addView(text, weighted(0, ViewGroup.LayoutParams.WRAP_CONTENT));
         SwitchView toggle = new SwitchView(this);
-        toggle.setChecked(prefs.getBoolean(key, true));
+        toggle.setChecked(prefs.getBoolean(key, byDefault));
         toggle.setContentDescription(title);
         toggle.setBackground(ripple(new ColorDrawable(0)));
         toggle.setOnCheckedChangeListener((view, checked) -> {
@@ -3697,7 +3744,10 @@ public class MainActivity extends Activity {
             || prefs.contains("sound") || prefs.contains("mic");
         if (Updater.pendingWhatsNew(current, state, existingInstall, Updater.WHATS_NEW)) {
             prefs.edit().putString("update_seen_version", current).apply();
-            handler.post(() -> queueUpdateModal(() -> showWhatsNew(current)));
+            // Android 12+ turned this off in 0.13.0, so people who had it on get to turn it back on here.
+            boolean offerAskOpen = !ControllerReceiver.ASK_OPEN_DEFAULT && Updater.updatedFromBefore("0.13.0", state)
+                && prefs.getBoolean("ask_open", true) && !prefs.contains(ControllerReceiver.ASK_OPEN);
+            handler.post(() -> queueUpdateModal(() -> showWhatsNew(current, offerAskOpen)));
         } else if (!current.equals(state.lastSeenVersion) && Updater.parseVersion(current) != null) {
             prefs.edit().putString("update_seen_version", current).apply();
         }
@@ -3790,13 +3840,25 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void showWhatsNew(String current) {
+    private void showWhatsNew(String current, boolean offerAskOpen) {
         AlertDialog dialog = new AlertDialog.Builder(this).create();
         LinearLayout panel = dialogPanel("What's new in Musubi " + current);
         addUpdateNotes(panel, Updater.WHATS_NEW);
-        LinearLayout.LayoutParams gotItParams = buttonParams(48);
-        gotItParams.topMargin = dp(20);
-        panel.addView(button("Got it", PRIMARY, dialog::dismiss), gotItParams);
+        LinearLayout.LayoutParams firstParams = buttonParams(48);
+        firstParams.topMargin = dp(20);
+        if (offerAskOpen) {
+            addUpdateNotes(panel, Collections.singletonList(Updater.ASK_OPEN_NOTE));
+            Button turnOn = button("Turn on", PRIMARY, () -> {
+                dialog.dismiss();
+                prefs.edit().putBoolean(ControllerReceiver.ASK_OPEN, true).apply();
+                if (!ControllerReceiver.hasNearby(this)) askNearby();
+            });
+            turnOn.setContentDescription("Turn on Ask to open Musubi");
+            panel.addView(turnOn, firstParams);
+            panel.addView(spaced(button("Not now", SECONDARY, dialog::dismiss), 44));
+        } else {
+            panel.addView(button("Got it", PRIMARY, dialog::dismiss), firstParams);
+        }
         showUpdateDialog(dialog, panel);
     }
 

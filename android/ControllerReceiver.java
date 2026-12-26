@@ -1,5 +1,6 @@
 package io.github.multex.musubi;
 
+import android.Manifest;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -10,6 +11,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.os.Build;
 
 import org.json.JSONArray;
@@ -19,6 +21,9 @@ import java.util.HashMap;
 
 /** Offers to open Musubi when a paired controller turns on while Musubi isn't on screen. */
 public class ControllerReceiver extends BroadcastReceiver {
+    // Android 12+ needs a permission for this, so it starts off there, under its own key: older versions had it on by default.
+    static final boolean ASK_OPEN_DEFAULT = Build.VERSION.SDK_INT < 31;
+    static final String ASK_OPEN = ASK_OPEN_DEFAULT ? "ask_open" : "ask_open_nearby";
     private static final String CHANNEL = "controllers";
     private static final int ID = 2;
     private static final int MAJOR_MINOR = 0x1F00, PERIPHERAL = 0x0500, KIND = 0x3C, JOYSTICK = 0x04, GAMEPAD = 0x08;
@@ -29,7 +34,7 @@ public class ControllerReceiver extends BroadcastReceiver {
     @Override
     @SuppressWarnings("deprecation")
     public void onReceive(Context context, Intent intent) {
-        if (intent == null) return;
+        if (intent == null || !hasNearby(context)) return;
         String action = intent.getAction();
         boolean disconnected = BluetoothDevice.ACTION_ACL_DISCONNECTED.equals(action);
         if (!disconnected && !BluetoothDevice.ACTION_ACL_CONNECTED.equals(action)) return;
@@ -44,7 +49,7 @@ public class ControllerReceiver extends BroadcastReceiver {
         String name = device.getName();
         connected.put(device.getAddress(), name == null ? "A controller" : name);
         SharedPreferences prefs = context.getSharedPreferences("MainActivity", Context.MODE_PRIVATE);
-        if (MainActivity.onScreen || !prefs.getBoolean("ask_open", true)) return;
+        if (MainActivity.onScreen || !prefs.getBoolean(ASK_OPEN, ASK_OPEN_DEFAULT)) return;
 
         Notification.Builder builder;
         if (Build.VERSION.SDK_INT >= 26) {
@@ -66,8 +71,13 @@ public class ControllerReceiver extends BroadcastReceiver {
         manager.notify(ID, builder.build());
     }
 
-    /** Also called when Musubi opens: on Android 13+ a new channel is what makes Android ask to allow notifications. */
-    static void createChannel(Context context) {
+    /** The Bluetooth permission Android 12+ shows as Nearby devices. Without it, reading a device's name or type crashes. */
+    static boolean hasNearby(Context context) {
+        return Build.VERSION.SDK_INT < 31
+            || context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private static void createChannel(Context context) {
         if (Build.VERSION.SDK_INT < 26) return;
         ((NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE)).createNotificationChannel(
             new NotificationChannel(CHANNEL, "Controllers", NotificationManager.IMPORTANCE_DEFAULT));

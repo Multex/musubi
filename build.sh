@@ -38,7 +38,7 @@ java -ea -cp build/test io.github.multex.musubi.PhoneLogTest
 
 SDK=${ANDROID_HOME:-$HOME/Android/Sdk}
 TOOLS=$SDK/build-tools/34.0.0
-JAR=$SDK/platforms/android-28/android.jar
+JAR=$SDK/platforms/android-36/android.jar
 
 if [ "$PLAY" = true ]; then
     PLAY_STORE=true
@@ -63,7 +63,7 @@ javac -source 8 -target 8 -Xlint:-options -cp "$JAR" -d build/classes build/gen/
 "$TOOLS/d8" --lib "$JAR" --min-api 21 --output build build/classes/io/github/multex/musubi/*.class
 "$TOOLS/aapt2" compile --dir res -o build/res.zip
 "$TOOLS/aapt2" link -I "$JAR" --manifest AndroidManifest.xml \
-    --min-sdk-version 21 --target-sdk-version 28 -o build/unsigned.apk build/res.zip
+    --min-sdk-version 21 --target-sdk-version 36 -o build/unsigned.apk build/res.zip
 (cd build && "$TOOLS/aapt" add unsigned.apk classes.dex >/dev/null)
 "$TOOLS/zipalign" -f 4 build/unsigned.apk build/aligned.apk
 

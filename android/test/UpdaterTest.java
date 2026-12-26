@@ -382,6 +382,9 @@ public class UpdaterTest {
 
         List<String> notes = Updater.WHATS_NEW;
         for (String line : notes) check(line.indexOf('\u2014') < 0, "no em dash");
+        check(Updater.updatedFromBefore("0.13.0", fresh), "a version from before the card counts as older");
+        check(Updater.updatedFromBefore("0.13.0", new Updater.State(0, null, "0.12.2")), "update from 0.12.2");
+        check(!Updater.updatedFromBefore("0.13.0", new Updater.State(0, null, "0.13.0")), "already had 0.13.0");
         throwsA(UnsupportedOperationException.class, () -> notes.add("x"), "notes are read-only");
 
         check(!Updater.pendingWhatsNew("0.11.0", fresh, false, notes), "new install shows nothing");
