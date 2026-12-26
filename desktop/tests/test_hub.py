@@ -230,13 +230,12 @@ class HubTest(unittest.TestCase):
     def test_sound_off_stops_the_sound_and_shows_in_status(self):
         self.start(['127.0.0.1'])
         self.hello()
-        self.status(lambda event: event['phone'])
-        self.assertTrue(self.sounds[0].capturing)
+        # The status goes out just before the sound starts or stops.
+        self.wait_for(lambda: self.sounds[0].capturing)
         self.command(sound=False)
         self.status(lambda event: event['sound_enabled'] is False)
         self.hello()
-        self.status()
-        self.assertFalse(self.sounds[0].capturing)
+        self.wait_for(lambda: not self.sounds[0].capturing)
 
     def test_sound_error_reaches_the_window_and_clears_when_sound_stops(self):
         def failing_open(_on_pcm):
